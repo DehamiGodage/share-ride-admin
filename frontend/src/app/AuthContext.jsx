@@ -16,7 +16,7 @@ import {
 } from '../shared/api/client.js';
 
 import {
-  saveSession,
+  startSession,
   clearSession,
   getRefreshToken,
 } from '../shared/api/session.js';
@@ -119,25 +119,26 @@ export function AuthProvider({ children }) {
     };
   }, [setSignedOut]);
 
-  // Called by the login and 2FA pages.
-  const signIn = useCallback((session) => {
-    if (
-      !session?.accessToken ||
-      !session?.refreshToken ||
-      !session?.user
-    ) {
-      throw new Error('Invalid authentication session.');
-    }
+ // Called by the login and 2FA pages.
+const signIn = useCallback((session) => {
+  if (
+    !session?.accessToken ||
+    !session?.refreshToken ||
+    !session?.user
+  ) {
+    throw new Error('Invalid authentication session.');
+  }
 
-    operation.current += 1;
+  operation.current += 1;
 
-    saveSession(session);
+  startSession(session);
 
-    setSignedIn(
-      session.user,
-      session.permissions
-    );
-  }, [setSignedIn]);
+  setSignedIn(
+    session.user,
+    session.permissions
+  );
+}, [setSignedIn]);
+
 
   // Revoke the session on the backend and clear local tokens.
   const signOut = useCallback(async () => {

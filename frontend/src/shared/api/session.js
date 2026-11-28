@@ -1,8 +1,11 @@
 const REFRESH_KEY = 'sr_refresh_token';
-const DEVICE_KEY = 'sr_device_token';  //Remember trusted devices for 30 days
+const DEVICE_KEY = 'sr_device_token';
 
 // Access token is stored in memory only.
 let accessToken = null;
+
+// Identifies the current authentication lifecycle.
+let sessionGeneration = 0;
 
 // Handle browsers that restrict storage access.
 function safeStorage(operation) {
@@ -11,6 +14,16 @@ function safeStorage(operation) {
   } catch {
     return null;
   }
+}
+
+// Get the current session generation.
+export function getSessionGeneration() {
+  return sessionGeneration;
+}
+
+// Check whether a request belongs to the current session.
+export function isCurrentSession(generation) {
+  return generation === sessionGeneration;
 }
 
 // Access token
@@ -56,7 +69,8 @@ export function setDeviceToken(token) {
   });
 }
 
-// Save tokens received from the backend.
+// Save tokens without changing the session generation.
+// Used when refreshing an existing session.
 export function saveSession(session) {
   setAccessToken(session.accessToken);
   setRefreshToken(session.refreshToken);
@@ -66,8 +80,16 @@ export function saveSession(session) {
   }
 }
 
-// Clear authentication tokens when signing out.
+// Start a new authentication lifecycle.
+export function startSession(session) {
+  sessionGeneration += 1;
+  saveSession(session);
+}
+
+// Clear authentication tokens and invalidate old requests.
 export function clearSession() {
+  sessionGeneration += 1;
+
   setAccessToken(null);
   setRefreshToken(null);
 }

@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext.jsx';
+import SessionGuard from './SessionGuard.jsx';
 
 export default function RequireAuth() {
   const { status } = useAuth();
@@ -25,5 +26,9 @@ export default function RequireAuth() {
     );
   }
 
-  return <Outlet />;
+  return (
+    <SessionGuard>
+      <Outlet />
+    </SessionGuard>
+  );
 }
