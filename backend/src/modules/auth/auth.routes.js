@@ -37,10 +37,51 @@ const publicAdmin = (a) => ({ id: String(a._id), name: a.name, email: a.email, r
 
 async function registerFailure(admin) {
   const now = new Date();
-  const updated = await Admin.findOneAndUpdate({ _id:admin._id, $or:[{lockedUntil:null},{lockedUntil:{$lte:now}}] }, [
-    {$set:{failedAttempts:{$add:[{$ifNull:['$failedAttempts',0]},1]}}},
-    {$set:{lockedUntil:{$cond:[{$gte:['$failedAttempts',MAX_ATTEMPTS]},new Date(Date.now()+LOCK_MS),'$lockedUntil']},failedAttempts:{$cond:[{$gte:['$failedAttempts',MAX_ATTEMPTS]},0,'$failedAttempts']}}}
-  ], {new:true});
+
+  const updated = await Admin.findOneAndUpdate(
+    {
+      _id: admin._id,
+      $or: [
+        { lockedUntil: null },
+        { lockedUntil: { $lte: now } }
+      ]
+    },
+    [
+      {
+        $set: {
+          failedAttempts: {
+            $add: [
+              { $ifNull: ['$failedAttempts', 0] },
+              1
+            ]
+          }
+        }
+      },
+      {
+        $set: {
+          lockedUntil: {
+            $cond: [
+              { $gte: ['$failedAttempts', MAX_ATTEMPTS] },
+              new Date(Date.now() + LOCK_MS),
+              '$lockedUntil'
+            ]
+          },
+          failedAttempts: {
+            $cond: [
+              { $gte: ['$failedAttempts', MAX_ATTEMPTS] },
+              0,
+              '$failedAttempts'
+            ]
+          }
+        }
+      }
+    ],
+    {
+      new: true,
+      updatePipeline: true
+    }
+  );
+
   return !updated || isLocked(updated);
 }
 

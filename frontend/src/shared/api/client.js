@@ -5,6 +5,8 @@ import {
   getRefreshToken,
   saveSession,
   clearSession,
+  getSessionGeneration,
+  isCurrentSession,
 } from './session.js';
 
 const BASE =
@@ -100,58 +102,88 @@ async function sendRequest(url, options) {
 // Only allow one refresh request at a time.
 let refreshing = null;
 
-export function refreshSession() {
-  if (!refreshing) {
-    refreshing = (async () => {
-      const refreshToken = getRefreshToken();
-
-      if (!refreshToken) {
-        throw new ApiError(
-          401,
-          'UNAUTHENTICATED',
-          'Please sign in.'
-        );
-      }
-
-      const response = await sendRequest(
-        buildUrl('/auth/refresh'),
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ refreshToken }),
-        }
-      );
-
-      const data = await parseResponse(response);
-
-      if (!response.ok) {
-        throw toError(response, data);
-      }
-
-      // Prevent an old refresh request from restoring
-      // a session that has already been cleared.
-      if (getRefreshToken() !== refreshToken) {
-        throw new ApiError(
-          401,
-          'UNAUTHENTICATED',
-          'Session has changed.'
-        );
-      }
-
-      saveSession(data.data);
-
-      return data.data;
-    })().finally(() => {
-      refreshing = null;
-    });
+function assertCurrentSession(generation) {
+  if (!isCurrentSession(generation)) {
+    throw new ApiError(
+      0,
+      'SESSION_CHANGED',
+      'This request belongs to a previous session.'
+    );
   }
-
-  return refreshing;
 }
 
-function expireSession() {
+export function refreshSession() {
+  const generation = getSessionGeneration();
+
+  // Reuse a refresh request only within the same session.
+  if (refreshing?.generation === generation) {
+    return refreshing.promise;
+  }
+
+  const refreshToken = getRefreshToken();
+
+  const entry = {
+    generation,
+    promise: null,
+  };
+
+  entry.promise = (async () => {
+    if (!refreshToken) {
+      throw new ApiError(
+        401,
+        'UNAUTHENTICATED',
+        'Please sign in.'
+      );
+    }
+
+    const response = await sendRequest(
+      buildUrl('/auth/refresh'),
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refreshToken }),
+      }
+    );
+
+    const data = await parseResponse(response);
+
+    // Reject responses from previous sessions.
+    assertCurrentSession(generation);
+
+    if (!response.ok) {
+      throw toError(response, data);
+    }
+
+    if (getRefreshToken() !== refreshToken) {
+      throw new ApiError(
+        0,
+        'SESSION_CHANGED',
+        'Session has changed.'
+      );
+    }
+
+    saveSession(data.data);
+
+    return data.data;
+  })().finally(() => {
+    // An older request must not clear a newer refresh request.
+    if (refreshing === entry) {
+      refreshing = null;
+    }
+  });
+
+  refreshing = entry;
+
+  return entry.promise;
+}
+
+function expireSession(generation) {
+  if (!isCurrentSession(generation)) {
+    return;
+  }
+
   clearSession();
   onSessionLost();
 }
@@ -167,6 +199,7 @@ export async function request(
     retry = true,
   } = {}
 ) {
+  const generation = getSessionGeneration();
   const headers = {};
 
   if (body !== undefined) {
@@ -195,6 +228,11 @@ export async function request(
     }
   );
 
+  // Ignore responses from previous authenticated sessions.
+  if (auth) {
+    assertCurrentSession(generation);
+  }
+
   // Refresh expired authentication once.
   if (
     response.status === 401 &&
@@ -203,14 +241,21 @@ export async function request(
     !DEV_BYPASS
   ) {
     try {
-      // Another request may have already refreshed
-      // the access token.
-      if (!getAccessToken() || getAccessToken() === token) {
+      if (
+        !getAccessToken() ||
+        getAccessToken() === token
+      ) {
         await refreshSession();
       }
+
+      assertCurrentSession(generation);
+
     } catch (error) {
-      if (error.status === 401 || error.status === 403) {
-        expireSession();
+      if (
+        isCurrentSession(generation) &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        expireSession(generation);
       }
 
       throw error;
@@ -232,13 +277,17 @@ export async function request(
     !retry &&
     !DEV_BYPASS
   ) {
-    expireSession();
+    expireSession(generation);
   }
 
   const data = await parseResponse(response);
 
   if (!response.ok) {
     throw toError(response, data);
+  }
+
+  if (auth) {
+    assertCurrentSession(generation);
   }
 
   return data;

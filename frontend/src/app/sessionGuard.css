@@ -1,0 +1,109 @@
+.session-dialog {
+  width: calc(100% - 32px);
+  max-width: 420px;
+  padding: 28px;
+  border: 1px solid #e0d9e9;
+  border-radius: 18px;
+  background: #ffffff;
+  color: #302044;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18);
+  box-sizing: border-box;
+}
+
+.session-dialog::backdrop {
+  background: rgba(30, 20, 45, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+.session-dialog__icon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  background: #fff3dc;
+  color: #b98121;
+}
+
+.session-dialog h2 {
+  margin: 0 0 10px;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.session-dialog p {
+  margin: 0;
+  color: #81778e;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.session-dialog__timer {
+  margin: 24px 0;
+  text-align: center;
+  font-size: 38px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #7952b3;
+}
+
+.session-dialog__actions {
+  display: flex;
+  gap: 12px;
+}
+
+.session-dialog__actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.session-dialog__secondary {
+  border: 1px solid #e0d9e9;
+  background: #ffffff;
+  color: #302044;
+}
+
+.session-dialog__secondary:hover {
+  background: #f3effa;
+}
+
+.session-dialog__primary {
+  border: none;
+  background: #7952b3;
+  color: #ffffff;
+}
+
+.session-dialog__primary:hover:not(:disabled) {
+  background: #68439f;
+}
+
+.session-dialog__primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.session-dialog .session-dialog__error {
+  margin-bottom: 16px;
+  color: #b91c1c;
+}
+
+.session-dialog__spinner {
+  animation: session-spin 0.8s linear infinite;
+}
+
+@keyframes session-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
