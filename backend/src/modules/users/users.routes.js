@@ -13,7 +13,8 @@
   Example URLs:
     /admin/users                         first 25 users, newest first
     /admin/users?tab=suspended           only suspended users
-    /admin/users?q=perera&page=2         search "perera", second page
+    /admin/users?q=perera&page=2         names containing "perera", second page
+    /admin/users?q=0771234567            the user with exactly this mobile (full number only)
     /admin/users?sort=name:asc&limit=50  sorted A to Z, 50 per page
 */
 
@@ -41,6 +42,12 @@ const TABS = ['all', 'passengers', 'drivers', 'suspended', 'new'];
 // Left side = name the frontend sends, right side = real database field.
 // "joinedAt" is the name the frontend uses for createdAt.
 const SORTABLE = { name: 'name', joinedAt: 'createdAt', createdAt: 'createdAt', status: 'status' };
+
+// Paging limits. Rows per page must be one of these.
+const PAGE_SIZES = [25, 50, 100];
+// The furthest an admin can page into one result (10,000 rows). Skipping huge numbers of rows
+// is slow for MongoDB, and nobody pages that far: they search or filter instead.
+const MAX_OFFSET = 10000;
 
 // SECURITY: search text is turned into a regular expression (a text pattern) below.
 // Characters like . * + ? have special meaning in patterns, so we put a \ in front of each
@@ -95,60 +102,141 @@ export function tabFilter(tab, now = Date.now()) {
 }
 
 /*
-  buildFilter: turns the URL's query string into a MongoDB filter object.
-
-  Example: ?role=driver&q=perera&tab=suspended becomes
-    { role: 'driver', status: 'suspended',
-      $or: [ { name: /perera/i }, { email: /perera/i }, { mobile: /perera/i } ] }
-
-  SECURITY: every value is checked against a fixed list of allowed values.
-  Unknown or empty values are simply ignored, so nobody can send their own
-  MongoDB commands through the URL.
+  parseDate: checks a date from the URL and turns it into a Date.
+  It must be exactly YYYY-MM-DD AND a real calendar day. "2026-02-30" is refused: JavaScript
+  would quietly turn it into 2 March, so we build the date and check the day didn't change.
+  Returns null when the value is empty, and throws a 400 error when it is wrong.
 */
-export function buildFilter(query, now = Date.now()) {
-  const filter = {};
-
-  // Simple filters: only accepted when the value is one we expect
-  if (query.role === 'driver' || query.role === 'passenger') filter.role = query.role;
-  if (query.status === 'active' || query.status === 'suspended') filter.status = query.status;
-  if (['male', 'female', 'prefer_not_to_say'].includes(query.gender)) filter.gender = query.gender;
-
-  // Join date range, from the date pickers (YYYY-MM-DD)
-  const from = query.joinedFrom ? new Date(query.joinedFrom) : null;
-  const to = query.joinedTo ? new Date(query.joinedTo) : null;
-  // isNaN(date) is true for an invalid date such as "yesterday". Answer 400 instead of guessing.
-  if ((from && isNaN(from)) || (to && isNaN(to))) {
-    throw httpError(400, 'VALIDATION_ERROR', 'joinedFrom and joinedTo must be valid dates (YYYY-MM-DD)');
+function parseDate(value, name) {
+  if (value === undefined || value === '') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+  const date = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
+  if (!date || date.getUTCDate() !== +match[3] || date.getUTCMonth() !== +match[2] - 1) {
+    throw httpError(400, 'VALIDATION_ERROR', `${name} must be a real date in the form YYYY-MM-DD`);
   }
-  // "to = 2026-11-28" should include users who joined any time ON the 28th, so move it to 23:59:59
-  if (to) to.setUTCHours(23, 59, 59, 999);
-  // $gte = on or after "from", $lte = on or before "to". Only the parts that were given are added.
-  if (from || to) filter.createdAt = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
-
-  // Search box: one text matched against name, email OR mobile.
-  // .trim() removes spaces at the ends; .slice(0, 100) caps very long input.
-  const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
-  if (q) {
-    // $regex = "contains this text", $options 'i' = ignore upper/lower case
-    const rx = { $regex: escapeRegex(q), $options: 'i' };
-    // $or = match if ANY of these is true
-    filter.$or = [{ name: rx }, { email: rx }, { mobile: rx }];
-  }
-
-  // Add the tab's filter on top of the others (tabs and filters combine)
-  return { ...filter, ...tabFilter(query.tab, now) };
+  return date;
 }
 
 /*
-  parseSort: turns "name:asc" into MongoDB's sort format { name: 1 }.
+  normaliseMobile: turns the ways people type a Sri Lankan mobile into the stored form +947XXXXXXXX.
+    0771234567, 771234567, 94771234567, +94 77 123 4567  ->  +94771234567
+  Returns null if it isn't a mobile number.
+*/
+function normaliseMobile(text) {
+  let digits = text.replace(/[\s\-()+]/g, '');
+  if (!/^\d+$/.test(digits)) return null;
+  if (digits.length === 10 && digits.startsWith('0')) digits = '94' + digits.slice(1);
+  else if (digits.length === 9) digits = '94' + digits;
+  return /^94\d{9}$/.test(digits) ? '+' + digits : null;
+}
+
+/*
+  searchFilter: what the search box looks for.
+
+  PRIVACY: email and mobile are masked on screen, so search must not let an admin uncover them
+  bit by bit (for example typing "+9477" then "+94771" and watching which users stay).
+  So:
+    - something with "@"           -> must be the FULL email (exact match, any upper/lower case)
+    - something that is a mobile   -> must be the FULL number (exact match after normalising)
+    - anything else                -> part of the NAME ("pere" finds "Nimal Perera")
+  Looking up a user by their full email or number (e.g. from a complaint) still works.
+*/
+export function searchFilter(raw) {
+  const q = typeof raw === 'string' ? raw.trim().slice(0, 100) : '';
+  if (!q) return null;
+  if (q.includes('@')) return { email: q.toLowerCase() };
+  const mobile = normaliseMobile(q);
+  if (mobile) return { mobile };
+  // $regex = "contains this text", $options 'i' = ignore upper/lower case
+  return { name: { $regex: escapeRegex(q), $options: 'i' } };
+}
+
+/*
+  buildFilter: turns the URL's query string into a MongoDB filter object.
+
+  Every part (role, status, dates, search, tab) is its own small condition, and they are joined
+  with $and = "ALL of these must be true". So no condition can overwrite another:
+    ?role=passenger&tab=drivers        -> passenger AND driver   -> nobody (correct)
+    ?joinedFrom=2026-11-01&tab=new     -> joined since 1 Nov AND in the last 7 days
+
+  "includeTab: false" leaves the tab out. The tab counts use it (each count adds its own tab).
+
+  SECURITY: every value is checked against a fixed list of allowed values. Unknown or empty
+  values are ignored, so nobody can send their own MongoDB commands through the URL.
+*/
+export function buildFilter(query, now = Date.now(), { includeTab = true } = {}) {
+  const parts = [];
+
+  // Simple filters: only accepted when the value is one we expect
+  if (query.role === 'driver' || query.role === 'passenger') parts.push({ role: query.role });
+  if (query.status === 'active' || query.status === 'suspended') parts.push({ status: query.status });
+  if (['male', 'female', 'prefer_not_to_say'].includes(query.gender)) parts.push({ gender: query.gender });
+
+  // Join date range from the date pickers. Both checked strictly (see parseDate).
+  const from = parseDate(query.joinedFrom, 'joinedFrom');
+  const to = parseDate(query.joinedTo, 'joinedTo');
+  if (from && to && from > to) {
+    throw httpError(400, 'VALIDATION_ERROR', 'joinedFrom must be on or before joinedTo');
+  }
+  if (from) parts.push({ createdAt: { $gte: from } }); // $gte = on or after
+  // "to = 2026-11-28" should include users who joined any time ON the 28th, so use the end of that day
+  if (to) parts.push({ createdAt: { $lte: new Date(to.getTime() + DAY - 1) } }); // $lte = on or before
+
+  // Search box (see searchFilter for the privacy rules)
+  const search = searchFilter(query.q);
+  if (search) parts.push(search);
+
+  // The tab's condition, joined like all the others
+  if (includeTab) {
+    const tab = tabFilter(query.tab, now);
+    if (Object.keys(tab).length) parts.push(tab);
+  }
+
+  // No conditions = all users. Otherwise ALL conditions must be true.
+  return parts.length ? { $and: parts } : {};
+}
+
+/*
+  parseSort: turns "name:asc" into MongoDB's sort format { name: 1, _id: 1 }.
   1 = ascending (A to Z, oldest first), -1 = descending (Z to A, newest first).
-  Anything not in SORTABLE falls back to newest first.
+
+  SECURITY: Object.hasOwn checks the field is really in SORTABLE. A plain SORTABLE[field] would
+  also "find" built-in names every object has, like "constructor" or "toString".
+
+  _id is added as a tie-breaker: when several users have the same name or join time, they always
+  come back in the same order, so a user can't appear on two pages or be skipped between pages.
 */
 export function parseSort(sort) {
   const [field, dir] = String(sort || '').split(':'); // "name:asc" -> ['name', 'asc']
-  const key = SORTABLE[field];
-  if (!key) return { createdAt: -1 }; // unknown field: newest first
-  return { [key]: dir === 'asc' ? 1 : -1 };
+  if (!Object.hasOwn(SORTABLE, field)) return { createdAt: -1, _id: -1 }; // default: newest first
+  const order = dir === 'asc' ? 1 : -1;
+  return { [SORTABLE[field]]: order, _id: order };
+}
+
+/*
+  parsePaging: checks ?page and ?limit.
+  Only plain whole numbers are accepted, so "2abc", "-1", "1.5" or "1e3" get a 400 error instead
+  of being guessed. limit must be 25, 50 or 100. page can't go past MAX_OFFSET rows.
+*/
+export function parsePaging(query) {
+  const whole = (value, name, fallback) => {
+    if (value === undefined || value === '') return fallback;
+    if (!/^\d{1,6}$/.test(String(value)) || Number(value) < 1) {
+      throw httpError(400, 'VALIDATION_ERROR', `${name} must be a whole number of 1 or more`);
+    }
+    return Number(value);
+  };
+
+  const limit = whole(query.limit, 'limit', 25);
+  if (!PAGE_SIZES.includes(limit)) {
+    throw httpError(400, 'VALIDATION_ERROR', `limit must be one of ${PAGE_SIZES.join(', ')}`);
+  }
+  const page = whole(query.page, 'page', 1);
+  const maxPage = Math.floor(MAX_OFFSET / limit);
+  if (page > maxPage) {
+    throw httpError(400, 'VALIDATION_ERROR', `page can be at most ${maxPage} with ${limit} rows per page. Use search or filters to narrow the list.`);
+  }
+  return { page, limit };
 }
 
 /*
@@ -160,20 +248,21 @@ export function parseSort(sort) {
 */
 router.get('/', requirePermission('users', 'view'), async (req, res, next) => {
   try {
-    // Paging. parseInt turns the text "2" into the number 2; "|| 1" uses 1 if it isn't a number.
-    // Math.max(1, ...) stops page 0 or negative pages.
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    // Only 25, 50 or 100 rows per page are allowed (stops someone asking for a million rows).
-    const limit = [25, 50, 100].includes(parseInt(req.query.limit, 10)) ? parseInt(req.query.limit, 10) : 25;
+    // Paging: checked strictly (see parsePaging). Bad values answer 400 VALIDATION_ERROR.
+    const { page, limit } = parsePaging(req.query);
     // Read the clock once, so every part of this request uses the same "now".
     const now = Date.now();
     // The filter for the rows on this page (search + filters + current tab)
     const filter = buildFilter(req.query, now);
 
     // Tab counts: the numbers shown on each tab, e.g. "Suspended 4".
-    // They use the same search and filters as the list, but each with its own tab.
-    const base = buildFilter({ ...req.query, tab: 'all' }, now);
-    const countFor = (tab) => User.countDocuments({ ...base, ...tabFilter(tab, now) });
+    // Same search and filters as the list, WITHOUT the current tab, joined with each tab's own
+    // condition using $and (the same way as the list, so counts and rows always agree).
+    const base = buildFilter(req.query, now, { includeTab: false });
+    const countFor = (tab) => {
+      const parts = [base, tabFilter(tab, now)].filter((p) => Object.keys(p).length);
+      return User.countDocuments(parts.length ? { $and: parts } : {});
+    };
 
     // Promise.all runs all the database queries at the same time (faster than one by one)
     // and waits until every one has finished.

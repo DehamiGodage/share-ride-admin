@@ -5,8 +5,10 @@
 
   What these tests prove:
     - Privacy:     email and mobile are masked, and secret fields never reach the browser.
-    - Filters:     tabs work, unknown values are ignored, search text is made safe, bad dates are refused.
-    - Sorting:     only allowed fields can be sorted on.
+    - Filters:     tabs and filters combine with $and, unknown values are ignored, dates are strict.
+    - Search:      names match partly; email and mobile only in full (they are masked on screen).
+    - Sorting:     only allowed fields, with _id as a tie-breaker.
+    - Paging:      only plain whole numbers, 25/50/100 rows, at most 10,000 rows deep.
     - The route:   paging works, the response has the team's format, and roles are checked.
 
   These tests do NOT need a real database. Where the route would ask MongoDB for users,
@@ -25,7 +27,7 @@ import app from '../src/app.js';
 // The User model, so we can replace its database calls with fakes
 import { User, USER_PUBLIC_FIELDS } from '../src/modules/users/users.model.js';
 // The helper functions exported from the route file, tested one by one
-import { buildFilter, parseSort, toListItem } from '../src/modules/users/users.routes.js';
+import { buildFilter, parsePaging, parseSort, searchFilter, toListItem } from '../src/modules/users/users.routes.js';
 
 // A FAKE user record, as the database COULD return it, INCLUDING secret fields
 // (passwordHash, resetOtpHash). The tests check these secrets never reach the response.
@@ -94,15 +96,32 @@ describe('toListItem (privacy)', () => {
 });
 
 // ---------------------------------------------------------------- Filters and sorting
-describe('buildFilter and parseSort', () => {
+describe('buildFilter', () => {
   // A fixed "today", so the "new" tab gives the same answer whenever the test runs
   const now = Date.parse('2026-11-28T00:00:00Z');
 
   it('applies tabs', () => {
-    expect(buildFilter({ tab: 'suspended' }, now)).toEqual({ status: 'suspended' });
-    expect(buildFilter({ tab: 'drivers' }, now)).toEqual({ role: 'driver' });
+    expect(buildFilter({ tab: 'suspended' }, now)).toEqual({ $and: [{ status: 'suspended' }] });
+    expect(buildFilter({ tab: 'drivers' }, now)).toEqual({ $and: [{ role: 'driver' }] });
     // "new" = joined on or after 7 days before "today"
-    expect(buildFilter({ tab: 'new' }, now).createdAt.$gte).toEqual(new Date('2026-11-21T00:00:00Z'));
+    expect(buildFilter({ tab: 'new' }, now).$and[0].createdAt.$gte).toEqual(new Date('2026-11-21T00:00:00Z'));
+  });
+
+  it('keeps a filter AND the tab when they ask for the same field (review issue 1)', () => {
+    // Before the fix, tab=drivers overwrote role=passenger. Now both must be true.
+    expect(buildFilter({ role: 'passenger', tab: 'drivers' }, now)).toEqual({
+      $and: [{ role: 'passenger' }, { role: 'driver' }],
+    });
+    // The "new" tab no longer replaces a custom joined-from date
+    const f = buildFilter({ joinedFrom: '2026-11-01', tab: 'new' }, now);
+    expect(f.$and).toHaveLength(2);
+    expect(f.$and[0].createdAt.$gte).toEqual(new Date('2026-11-01T00:00:00Z'));
+  });
+
+  it('can leave the tab out (used for the tab counts)', () => {
+    expect(buildFilter({ role: 'passenger', tab: 'drivers' }, now, { includeTab: false })).toEqual({
+      $and: [{ role: 'passenger' }],
+    });
   });
 
   it('ignores unknown filter values', () => {
@@ -110,22 +129,83 @@ describe('buildFilter and parseSort', () => {
     expect(buildFilter({ role: 'admin', status: 'deleted', gender: 'x', tab: 'weird' }, now)).toEqual({});
   });
 
-  it('escapes search text so it cannot act as a pattern', () => {
-    // ".*" would normally mean "match anything". After escaping it only matches the literal text ".*"
-    expect(buildFilter({ q: 'a.*' }, now).$or[0].name.$regex).toBe('a\\.\\*');
+  it('includes the whole "joined to" day', () => {
+    const f = buildFilter({ joinedTo: '2026-11-28' }, now);
+    expect(f.$and[0].createdAt.$lte).toEqual(new Date('2026-11-28T23:59:59.999Z'));
   });
 
-  it('rejects bad dates', () => {
-    // "yesterday" is not a date in YYYY-MM-DD form, so buildFilter must throw an error
-    expect(() => buildFilter({ joinedFrom: 'yesterday' }, now)).toThrow(/valid dates/);
+  it('rejects dates that are not strict YYYY-MM-DD or not real days (review issue 3)', () => {
+    for (const bad of ['yesterday', '2026-1-5', '28/11/2026', '2026-02-30', '2026-13-01']) {
+      expect(() => buildFilter({ joinedFrom: bad }, now)).toThrow(/YYYY-MM-DD/);
+    }
   });
 
-  it('sorts only on allowed fields', () => {
-    expect(parseSort('name:asc')).toEqual({ name: 1 });
-    // Sorting by a secret field is refused: it falls back to newest first
-    expect(parseSort('passwordHash:asc')).toEqual({ createdAt: -1 });
-    // No sort given: newest first
-    expect(parseSort(undefined)).toEqual({ createdAt: -1 });
+  it('rejects a "from" date after the "to" date (review issue 3)', () => {
+    expect(() => buildFilter({ joinedFrom: '2026-11-29', joinedTo: '2026-11-01' }, now)).toThrow(/on or before/);
+  });
+});
+
+describe('searchFilter (privacy, review issue 5)', () => {
+  it('searches part of the name, with special characters made harmless', () => {
+    expect(searchFilter('pere')).toEqual({ name: { $regex: 'pere', $options: 'i' } });
+    expect(searchFilter('a.*').name.$regex).toBe('a\\.\\*');
+  });
+
+  it('matches email only in full, never partly', () => {
+    expect(searchFilter('Nimal.Perera.1@Example.com')).toEqual({ email: 'nimal.perera.1@example.com' });
+  });
+
+  it('matches mobile only in full, accepting the usual ways of typing it', () => {
+    for (const typed of ['0771234567', '771234567', '94771234567', '+94 77 123 4567']) {
+      expect(searchFilter(typed)).toEqual({ mobile: '+94771234567' });
+    }
+  });
+
+  it('does not search mobiles by a few digits (they are treated as a name search)', () => {
+    expect(searchFilter('+9477')).toEqual({ name: { $regex: '\\+9477', $options: 'i' } });
+  });
+
+  it('returns nothing for an empty search', () => {
+    expect(searchFilter('   ')).toBeNull();
+    expect(searchFilter(undefined)).toBeNull();
+  });
+});
+
+describe('parseSort (review issue 2)', () => {
+  it('sorts on allowed fields with _id as a tie-breaker', () => {
+    expect(parseSort('name:asc')).toEqual({ name: 1, _id: 1 });
+    expect(parseSort('joinedAt:desc')).toEqual({ createdAt: -1, _id: -1 });
+  });
+
+  it('refuses secret fields and built-in object names', () => {
+    for (const bad of ['passwordHash:asc', 'constructor:asc', 'toString:asc', '__proto__:asc', undefined]) {
+      expect(parseSort(bad)).toEqual({ createdAt: -1, _id: -1 });
+    }
+  });
+});
+
+describe('parsePaging (review issue 4)', () => {
+  it('uses page 1 and 25 rows when nothing is given', () => {
+    expect(parsePaging({})).toEqual({ page: 1, limit: 25 });
+  });
+
+  it('accepts plain whole numbers', () => {
+    expect(parsePaging({ page: '3', limit: '50' })).toEqual({ page: 3, limit: 50 });
+  });
+
+  it('refuses malformed numbers instead of guessing', () => {
+    for (const page of ['2abc', '-1', '0', '1.5', '1e3', 'abc']) {
+      expect(() => parsePaging({ page })).toThrow(/whole number/);
+    }
+  });
+
+  it('refuses page sizes other than 25, 50 and 100', () => {
+    expect(() => parsePaging({ limit: '9999' })).toThrow(/25, 50, 100/);
+  });
+
+  it('refuses paging past 10,000 rows', () => {
+    expect(parsePaging({ page: '400', limit: '25' })).toEqual({ page: 400, limit: 25 });
+    expect(() => parsePaging({ page: '401', limit: '25' })).toThrow(/at most 400/);
   });
 });
 
@@ -151,11 +231,24 @@ describe('GET /admin/users', () => {
     expect(Object.keys(res.body.meta.counts)).toEqual(['all', 'passengers', 'drivers', 'suspended', 'new']);
   });
 
-  it('falls back to 25 rows for an unsupported limit', async () => {
-    const chain = fakeFind([]);
-    // Someone asks for 9999 rows; the route must cap it at the default 25
-    await request(app).get('/admin/users?limit=9999');
-    expect(chain.limit).toHaveBeenCalledWith(25);
+  it('returns 400 for an unsupported limit or a malformed page', async () => {
+    fakeFind([]);
+    // Someone asks for 9999 rows, or page "2abc": refused clearly instead of guessed
+    for (const url of ['/admin/users?limit=9999', '/admin/users?page=2abc']) {
+      const res = await request(app).get(url);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    }
+  });
+
+  it('counts tabs with the same $and logic as the rows (review issue 1)', async () => {
+    fakeFind([]);
+    await request(app).get('/admin/users?role=passenger&tab=drivers');
+    // First count = total for the list, then one count per tab
+    const calls = User.countDocuments.mock.calls.map((c) => c[0]);
+    expect(calls[0]).toEqual({ $and: [{ role: 'passenger' }, { role: 'driver' }] });
+    // "drivers" tab count: the passenger filter AND the drivers tab, never overwritten
+    expect(calls).toContainEqual({ $and: [{ $and: [{ role: 'passenger' }] }, { role: 'driver' }] });
   });
 
   it('returns 400 for a bad date', async () => {
