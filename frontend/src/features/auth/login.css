@@ -441,3 +441,173 @@
     transition: none;
   }
 }
+
+
+/* =========================================
+   P02 - Password Recovery
+========================================= */
+
+.recovery__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin: 20px 0 16px;
+  border-radius: 16px;
+  background: #f3effa;
+  color: #7952b3;
+}
+
+.recovery__icon--success {
+  background: #ecfdf5;
+  color: #16a34a;
+}
+
+.recovery__icon--error {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+/* Password strength meter */
+
+.strength {
+  margin-top: 4px;
+}
+
+.strength__bars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.strength__bar {
+  height: 5px;
+  border-radius: 4px;
+  background: #e5e0ec;
+  transition: background 0.2s ease;
+}
+
+.strength--1 .strength__bar:nth-child(-n+1) {
+  background: #dc2626;
+}
+
+.strength--2 .strength__bar:nth-child(-n+2) {
+  background: #d97706;
+}
+
+.strength--3 .strength__bar:nth-child(-n+3) {
+  background: #2563eb;
+}
+
+.strength--4 .strength__bar {
+  background: #16a34a;
+}
+
+.strength__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.strength__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #81778e;
+}
+
+.strength--1 .strength__label:first-child {
+  color: #dc2626;
+}
+
+.strength--2 .strength__label:first-child {
+  color: #b45309;
+}
+
+.strength--3 .strength__label:first-child {
+  color: #2563eb;
+}
+
+.strength--4 .strength__label:first-child {
+  color: #16a34a;
+}
+
+.strength__note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #81778e;
+}
+
+/* Password requirements */
+
+.password__requirements {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px;
+  border: 1px solid #e8e2ef;
+  border-radius: 10px;
+  background: #faf8fd;
+}
+
+.requirement {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #81778e;
+}
+
+.requirement--met {
+  color: #15803d;
+}
+
+.password__mismatch,
+.password__match {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.password__mismatch {
+  color: #dc2626;
+}
+
+.password__match {
+  color: #15803d;
+}
+
+/* Validation states */
+
+.login__field:has(input[aria-invalid="true"]) {
+  border-color: #dc2626;
+}
+
+.login__field:has(input:disabled) {
+  opacity: 0.7;
+}
+
+/* Recovery navigation */
+
+.login__links .login__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+a.login__submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strength__bar {
+    transition: none;
+  }
+}

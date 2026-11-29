@@ -67,7 +67,7 @@ export const APP_ROUTES = [
 export const PUBLIC_ROUTES = [
   { id: 'P01', path: '/login', title: 'Sign in' },
   { id: 'P02', path: '/forgot-password', title: 'Forgot password' },
-  { id: 'P02', path: '/reset-password', title: 'Reset password' },
+  { id: 'P02_RESET', path: '/reset-password', title: 'Reset password' },
 ];
 
 
