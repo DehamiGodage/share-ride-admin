@@ -37,13 +37,20 @@ export default function LoginPage() {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
   const [info, setInfo] = useState(() => {
+  const notice = location.state?.notice;
+
+  if (typeof notice === "string" && notice) {
+    return notice;
+  }
+
   try {
     return sessionStorage.getItem("sr_expired") || "";
-     } catch {
-        return "";
-    }
-    });
+  } catch {
+    return "";
+  }
+});
 
   const [seconds, setSeconds] = useState(0);
 
@@ -66,7 +73,7 @@ export default function LoginPage() {
     !from.includes("\\") &&
     !from.startsWith("/login")
       ? from
-      : "/dashboard";
+      : "/";
 
   useEffect(() => {
     if (seconds <= 0) return;
@@ -170,7 +177,7 @@ export default function LoginPage() {
     } catch (err) {
       if (
         err.status === 401 &&
-        /expired|start again/i.test(err.message || "")
+        /sign-in step expired|start again/i.test(err.message || "")
       ) {
         backToCredentials();
         setError("Verification expired. Please sign in again.");
