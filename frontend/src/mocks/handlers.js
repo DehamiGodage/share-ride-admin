@@ -1,0 +1,8 @@
+// Each member keeps their handlers in their own file and adds ONE line here.
+import { sharedHandlers } from './shared.handlers.js';
+import { usersHandlers } from './users.handlers.js';
+
+export const handlers = [
+  ...sharedHandlers,
+  ...usersHandlers,
+];
