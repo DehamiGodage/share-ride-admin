@@ -23,9 +23,12 @@ import express from 'express';
 // Team helpers from core/ (shared by every module)
 import { requirePermission } from '../../core/permissions.js'; // role check
 import { httpError } from '../../core/httpError.js';            // standard error format
-import { maskEmail, maskMobile } from '../../core/mask.js';     // hides private contact data
 // Our own model: User is the "users" collection, USER_PUBLIC_FIELDS is the safe field list
 import { User, USER_PUBLIC_FIELDS } from './users.model.js';
+// Turns a database record into the safe, masked object sent to the browser (shared with P05)
+import { toListItem } from './users.mapper.js';
+// P05 detail routes (/:id, /:id/reveal, /:id/notes) live in their own file to keep this one short
+import userDetailRoutes from './userDetail.routes.js';
 
 // A mini router for this module. modules/index.js mounts it at /admin/users,
 // so router.get('/') below means GET /admin/users.
@@ -53,37 +56,10 @@ const MAX_OFFSET = 10000;
 // Characters like . * + ? have special meaning in patterns, so we put a \ in front of each
 // to make them match literally. Without this, a search like ".*" would match everything,
 // and very complex patterns could slow down the database.
+// Also exported from here, so existing code and tests can keep importing it from this file
+export { toListItem };
+
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/*
-  toListItem: turns ONE database record into the object sent to the browser.
-
-  PRIVACY: we build a brand-new object, field by field. Anything not listed here
-  (for example a password hash or an OTP code) can never reach the browser,
-  even if the database returned it. Email and mobile are always masked:
-    nimal.perera.1@example.com  ->  n***@example.com
-    +94791000000                ->  +94 79 *** 0000
-  The full values are only shown through the audited "reveal" flow (Step 6).
-
-  "export" lets the test file (tests/users.test.js) call this function directly.
-*/
-export function toListItem(u) {
-  return {
-    id: String(u._id),                        // MongoDB's id, as text
-    name: u.name,
-    photoUrl: u.profilePhotoUrl || null,      // null = the page shows initials instead
-    email: maskEmail(u.email),                // masked
-    mobile: maskMobile(u.mobile),             // masked
-    roles: [u.role],                          // the contract expects a list: ['driver']
-    status: u.status,                         // 'active' or 'suspended'
-    suspendedUntil: u.suspendedUntil ?? null, // ?? null = use null if the value is missing
-    emailVerified: Boolean(u.emailVerified),  // always true/false, never undefined
-    authProvider: u.authProvider,             // 'local' (email + password) or 'google'
-    gender: u.gender ?? null,
-    joinedAt: u.createdAt,                    // when the account was created
-    version: u.version ?? 0,                  // used later to detect two admins editing at once
-  };
-}
 
 /*
   tabFilter: the extra filter for each tab.
@@ -298,6 +274,9 @@ router.get('/', requirePermission('users', 'view'), async (req, res, next) => {
     next(err);
   }
 });
+
+// P05: /:id, /:id/reveal, /:id/notes. Added AFTER the list route, so GET / is still the list.
+router.use(userDetailRoutes);
 
 // Lets modules/index.js import this router and mount it at /admin/users
 export default router;
