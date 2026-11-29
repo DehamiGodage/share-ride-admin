@@ -58,23 +58,18 @@ export default function App() {
   return (
     <Routes>
 
-      {/* Public pages without sidebar or top bar */}
-      {PUBLIC_ROUTES.map((route) => (
-        <Route
-          key={route.path}
-          path={route.path}
-          element={
-            <div className="bare">
-              <div className="card">
-                {pageFor({
-                  ...route,
-                  roles: null,
-                })}
-              </div>
-            </div>
-          }
-        />
-      ))}
+   
+    /* Public pages without sidebar or top bar */
+    {PUBLIC_ROUTES.map((route) => (
+      <Route
+        key={route.path}
+        path={route.path}
+        element={pageFor({
+          ...route,
+          roles: null,
+        })}
+      />
+    ))}
 
       {/* All admin pages require authentication */}
       <Route element={<RequireAuth />}>

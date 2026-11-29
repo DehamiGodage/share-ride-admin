@@ -1,11 +1,15 @@
-// Each member registers their finished page here with ONE line.
+
+// Each member registers their finished page here.
 // Until a page is registered, the route shows a placeholder.
 //
-// Example:
-//   import UsersPage from '../pages/users/UsersPage';
-//   export const PAGES = { P04: UsersPage };
-//
-// Keys are page IDs from routes.js (P01 to P26). Detail pages (P05, P07, P11, P16)
-// are registered the same way and read the :id from useParams().
+// Keys are page IDs from routes.js.
 
-export const PAGES = {};
+import LoginPage from "../features/auth/LoginPage.jsx";
+import ForgotPasswordPage from "../features/auth/ForgotPasswordPage.jsx";
+import ResetPasswordPage from "../features/auth/ResetPasswordPage.jsx";
+
+export const PAGES = {
+  P01: LoginPage,
+  P02: ForgotPasswordPage,
+  P02_RESET: ResetPasswordPage,
+};
