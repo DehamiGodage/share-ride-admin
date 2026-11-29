@@ -1,5 +1,9 @@
 import './kit.css';
 
+// True when the click or key press came from something clickable inside the row (a button, link, checkbox...)
+const isInteractive = (el) =>
+  el instanceof Element && Boolean(el.closest('button, a, input, select, textarea, label, [role="button"]'));
+
 // columns: [{ key, header, sortable, render?: (row) => node, width? }]
 export default function DataTable({
   columns, rows = [], rowKey = 'id',
@@ -27,7 +31,7 @@ export default function DataTable({
 
   return (
     <div className="dt">
-      <div className="dt__scroll">
+      <div className="dt__scroll" aria-busy={loading}>
         <table>
           <thead>
             <tr>
@@ -62,7 +66,7 @@ export default function DataTable({
 
             {!loading && error && (
               <tr><td colSpan={colCount}>
-                <div className="dt__state">
+                <div className="dt__state" role="alert">
                   <p>Could not load data. {typeof error === 'string' ? error : ''}</p>
                   {onRetry && <button type="button" className="btn btn--primary" onClick={onRetry}>Retry</button>}
                 </div>
@@ -86,10 +90,10 @@ export default function DataTable({
               return (
                 <tr key={id} data-clickable={Boolean(onRowClick)}
                   tabIndex={onRowClick ? 0 : undefined}
-                  onClick={() => onRowClick?.(row)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') onRowClick?.(row); }}>
+                  onClick={(e) => { if (isInteractive(e.target)) return; onRowClick?.(row); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onRowClick?.(row); }}>
                   {selectable && (
-                    <td onClick={(e) => e.stopPropagation()}>
+                    <td>
                       <input type="checkbox" aria-label={`Select row ${id}`}
                         checked={selected.includes(id)} onChange={() => toggleOne(id)} />
                     </td>
