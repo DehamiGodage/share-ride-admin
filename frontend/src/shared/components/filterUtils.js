@@ -57,3 +57,30 @@ export function toQuery(fields, values = {}) {
   });
   return q;
 }
+
+// The URL parameter names one field uses (the same names toQuery sends to the API)
+export function queryKeys(field) {
+  if (field.type === 'daterange') return [`${field.key}From`, `${field.key}To`];
+  if (field.type === 'range') return [`${field.key}Min`, `${field.key}Max`];
+  return [field.key];
+}
+
+// The reverse of toQuery: reads filter values out of the address bar (a URLSearchParams)
+export function fromQuery(fields, params) {
+  const values = {};
+  fields.forEach((f) => {
+    if (f.type === 'daterange') {
+      const from = params.get(`${f.key}From`) || '';
+      const to = params.get(`${f.key}To`) || '';
+      if (from || to) values[f.key] = { from, to };
+    } else if (f.type === 'range') {
+      const min = params.get(`${f.key}Min`) || '';
+      const max = params.get(`${f.key}Max`) || '';
+      if (min !== '' || max !== '') values[f.key] = { min, max };
+    } else {
+      const v = params.get(f.key);
+      if (v) values[f.key] = v;
+    }
+  });
+  return values;
+}
