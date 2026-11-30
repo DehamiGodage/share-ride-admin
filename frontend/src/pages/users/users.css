@@ -11,17 +11,6 @@
 /* Small grey helper text (sign-in method, "until 12 Dec", page subtitle) */
 .users__sub { display: block; font-size: 12px; color: var(--color-muted); margin: 0; }
 
-/* Search box above the filters */
-.users__search { display: flex; flex-direction: column; gap: var(--space-1); max-width: 360px; margin-bottom: var(--space-3); }
-.users__label { font-size: 12px; font-weight: 600; color: var(--color-deep); }
-.users__search input {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-input);
-  padding: 8px 10px;
-  font: inherit;
-}
-.users__search input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
-
 /* "User" column: avatar next to name */
 .users__who { display: inline-flex; align-items: center; gap: var(--space-2); }
 .users__avatar {
