@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { DataTable, FilterBar, KpiCard, StatusChip, Tabs, toQuery } from '../../shared/components';
 import useListQuery from '../../shared/hooks/useListQuery';
 import { formatDate } from '../../shared/utils/format';
+import useListUrlState from '../../shared/hooks/useListUrlState';
+
+
 
 const FIELDS = [
   { key: 'role', label: 'Role', type: 'select', options: [{ value: 'passenger', label: 'Passenger' }, { value: 'driver', label: 'Driver' }] },
@@ -11,9 +14,8 @@ const FIELDS = [
 ];
 
 export default function KitCheck() {
-  const [tab, setTab] = useState('all');
-  const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState({});
+ const { tab, search, filters, setTab, setSearch, setFilters } = useListUrlState(FIELDS, { defaultTab: 'all' });
+
 
   const list = useListQuery('/admin/users', {
     params: { tab, ...toQuery(FIELDS, filters) },
