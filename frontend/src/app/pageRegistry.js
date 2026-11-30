@@ -12,6 +12,7 @@ import KitCheck from '../features/dev/KitCheck';
 
 // Member 2: People (P04-P09)
 import UsersPage from "../pages/users/UsersPage.jsx";
+import UserDetailPage from "../pages/users/UserDetailPage.jsx";
 
 export const PAGES = {
   P01: LoginPage,
@@ -21,4 +22,5 @@ export const PAGES = {
   P03: KitCheck, // teammate's page (from develop)
 
   P04: UsersPage, // Users list (Member 2)
+  P05: UserDetailPage, // User detail (Member 2)
 };
