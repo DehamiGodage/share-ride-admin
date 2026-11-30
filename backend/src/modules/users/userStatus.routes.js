@@ -133,7 +133,7 @@ router.post('/:id/suspend', requirePermission('users', 'suspend'), async (req, r
         $set: { status: 'suspended', suspendedUntil: until, suspensionReason: reason },
         $inc: { version: 1 },
       },
-      { new: true, projection: USER_PUBLIC_FIELDS, lean: true } // new: true = answer with the updated user
+      { returnDocument: 'after', projection: USER_PUBLIC_FIELDS, lean: true } // 'after' = answer with the user AFTER the change
     );
     if (!after) await explainFailedUpdate(req.params.id);
 
@@ -181,7 +181,7 @@ router.post('/:id/reactivate', requirePermission('users', 'suspend'), async (req
         $set: { status: 'active', suspendedUntil: null, suspensionReason: null },
         $inc: { version: 1 },
       },
-      { new: true, projection: USER_PUBLIC_FIELDS, lean: true }
+      { returnDocument: 'after', projection: USER_PUBLIC_FIELDS, lean: true }
     );
     if (!after) await explainFailedUpdate(req.params.id);
 
