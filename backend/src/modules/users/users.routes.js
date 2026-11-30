@@ -29,6 +29,8 @@ import { User, USER_PUBLIC_FIELDS } from './users.model.js';
 import { toListItem } from './users.mapper.js';
 // P05 detail routes (/:id, /:id/reveal, /:id/notes) live in their own file to keep this one short
 import userDetailRoutes from './userDetail.routes.js';
+// Suspend and reactivate (/:id/suspend, /:id/reactivate)
+import userStatusRoutes from './userStatus.routes.js';
 
 // A mini router for this module. modules/index.js mounts it at /admin/users,
 // so router.get('/') below means GET /admin/users.
@@ -62,15 +64,29 @@ export { toListItem };
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /*
+  Suspended NOW = status 'suspended' AND (no end date OR the end date is still ahead).
+  A temporary suspension whose end date has passed counts as active again.
+  Same rule as isSuspendedNow in users.mapper.js, written as MongoDB filters.
+    $or  = "at least one of these"      $gt = "after"      $lte = "on or before"
+    { suspendedUntil: null } also matches users where the field is missing.
+*/
+export function suspendedNowFilter(now = Date.now()) {
+  return { status: 'suspended', $or: [{ suspendedUntil: null }, { suspendedUntil: { $gt: new Date(now) } }] };
+}
+export function activeNowFilter(now = Date.now()) {
+  return { $or: [{ status: { $ne: 'suspended' } }, { suspendedUntil: { $lte: new Date(now) } }] };
+}
+
+/*
   tabFilter: the extra filter for each tab.
-  Example: tab 'suspended' -> { status: 'suspended' } (MongoDB: "where status is suspended")
+  Example: tab 'drivers' -> { role: 'driver' } (MongoDB: "where role is driver")
   "now" is passed in (instead of reading the clock here) so tests can use a fixed date.
 */
 export function tabFilter(tab, now = Date.now()) {
   switch (tab) {
     case 'passengers': return { role: 'passenger' };
     case 'drivers': return { role: 'driver' };
-    case 'suspended': return { status: 'suspended' };
+    case 'suspended': return suspendedNowFilter(now);
     // $gte = "greater than or equal": joined in the last 7 days
     case 'new': return { createdAt: { $gte: new Date(now - 7 * DAY) } };
     default: return {}; // 'all' or anything unknown: no extra filter
@@ -145,10 +161,10 @@ export function buildFilter(query, now = Date.now(), { includeTab = true } = {})
 
   // Simple filters: only accepted when the value is one we expect
   if (query.role === 'driver' || query.role === 'passenger') parts.push({ role: query.role });
-  // "Active" means NOT suspended, so it also finds older users with no status saved yet.
-  // ($ne = "not equal": matches 'active' AND documents where the field is missing)
-  if (query.status === 'active') parts.push({ status: { $ne: 'suspended' } });
-  if (query.status === 'suspended') parts.push({ status: 'suspended' });
+  // "Active" means NOT suspended right now: older users with no status saved, and users whose
+  // temporary suspension has ended, are active too. ($ne = "not equal")
+  if (query.status === 'active') parts.push(activeNowFilter(now));
+  if (query.status === 'suspended') parts.push(suspendedNowFilter(now));
   if (['male', 'female', 'prefer_not_to_say'].includes(query.gender)) parts.push({ gender: query.gender });
 
   // Join date range from the date pickers. Both checked strictly (see parseDate).
@@ -261,7 +277,7 @@ router.get('/', requirePermission('users', 'view'), async (req, res, next) => {
 
     // Send the answer in the team's list format: { data: [...], meta: {...} }
     res.json({
-      data: rows.map(toListItem), // every record made safe and masked
+      data: rows.map((u) => toListItem(u, now)), // every record made safe and masked
       meta: {
         page,
         limit,
@@ -280,6 +296,8 @@ router.get('/', requirePermission('users', 'view'), async (req, res, next) => {
 
 // P05: /:id, /:id/reveal, /:id/notes. Added AFTER the list route, so GET / is still the list.
 router.use(userDetailRoutes);
+// Suspend and reactivate
+router.use(userStatusRoutes);
 
 // Lets modules/index.js import this router and mount it at /admin/users
 export default router;

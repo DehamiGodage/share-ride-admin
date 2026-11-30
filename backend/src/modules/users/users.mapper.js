@@ -10,6 +10,20 @@
 import { maskEmail, maskMobile } from '../../core/mask.js'; // hides private contact data
 
 /*
+  isSuspendedNow: is this user suspended at this moment?
+    - status 'suspended' with no end date            -> yes (permanent)
+    - status 'suspended' with an end date still ahead -> yes
+    - status 'suspended' but the end date has passed  -> NO: a temporary suspension ends by itself,
+                                                         nobody has to click Reactivate
+    - anything else (including no status saved)       -> no
+  The list filters (users.routes.js) use the same rule, so the page and the filters agree.
+*/
+export function isSuspendedNow(u, now = Date.now()) {
+  if (u.status !== 'suspended') return false;
+  return !u.suspendedUntil || new Date(u.suspendedUntil).getTime() > now;
+}
+
+/*
   toListItem: turns ONE database record into the object sent to the browser.
 
   PRIVACY: we build a brand-new object, field by field. Anything not listed here
@@ -20,7 +34,8 @@ import { maskEmail, maskMobile } from '../../core/mask.js'; // hides private con
   The full values are only shown through the audited reveal route (POST /admin/users/:id/reveal).
 
 */
-export function toListItem(u) {
+export function toListItem(u, now = Date.now()) {
+  const suspended = isSuspendedNow(u, now);
   return {
     id: String(u._id),                        // MongoDB's id, as text
     name: u.name,
@@ -28,10 +43,11 @@ export function toListItem(u) {
     email: maskEmail(u.email),                // masked
     mobile: maskMobile(u.mobile),             // masked
     roles: [u.role],                          // the contract expects a list: ['driver']
-    // Users created by the mobile app before the admin panel existed have no status or
-    // authProvider saved. Treat them as the defaults: active, signed up with email + password.
-    status: u.status ?? 'active',             // 'active' or 'suspended'
-    suspendedUntil: u.suspendedUntil ?? null, // ?? null = use null if the value is missing
+    // The status as it is NOW (see isSuspendedNow). Users created by the mobile app before the
+    // admin panel existed have no status saved, so they count as active.
+    status: suspended ? 'suspended' : 'active',
+    suspendedUntil: suspended ? u.suspendedUntil ?? null : null, // null = permanent (or not suspended)
+    // authProvider missing on older users: they signed up with email + password
     emailVerified: Boolean(u.emailVerified),  // always true/false, never undefined
     authProvider: u.authProvider ?? 'local',  // 'local' (email + password) or 'google'
     gender: u.gender ?? null,

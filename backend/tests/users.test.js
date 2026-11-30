@@ -27,7 +27,9 @@ import app from '../src/app.js';
 // The User model, so we can replace its database calls with fakes
 import { User, USER_PUBLIC_FIELDS } from '../src/modules/users/users.model.js';
 // The helper functions exported from the route file, tested one by one
-import { buildFilter, parsePaging, parseSort, searchFilter, toListItem } from '../src/modules/users/users.routes.js';
+import {
+  activeNowFilter, buildFilter, parsePaging, parseSort, searchFilter, suspendedNowFilter, toListItem,
+} from '../src/modules/users/users.routes.js';
 
 // A FAKE user record, as the database COULD return it, INCLUDING secret fields
 // (passwordHash, resetOtpHash). The tests check these secrets never reach the response.
@@ -89,6 +91,17 @@ describe('toListItem (older users from the mobile app)', () => {
     expect(item.authProvider).toBe('local');
   });
 
+  it('shows an ended temporary suspension as active (it ends by itself)', () => {
+    const now = Date.parse('2026-12-01T00:00:00Z');
+    const ended = toListItem({ ...record, status: 'suspended', suspendedUntil: new Date('2026-11-30T00:00:00Z') }, now);
+    expect(ended.status).toBe('active');
+    expect(ended.suspendedUntil).toBeNull();
+    const running = toListItem({ ...record, status: 'suspended', suspendedUntil: new Date('2026-12-14T00:00:00Z') }, now);
+    expect(running.status).toBe('suspended');
+    const permanent = toListItem({ ...record, status: 'suspended', suspendedUntil: null }, now);
+    expect(permanent.status).toBe('suspended');
+  });
+
   it('keeps the saved values when they exist', () => {
     const item = toListItem({ ...record, status: 'suspended', authProvider: 'google' });
     expect(item.status).toBe('suspended');
@@ -116,7 +129,7 @@ describe('buildFilter', () => {
   const now = Date.parse('2026-11-28T00:00:00Z');
 
   it('applies tabs', () => {
-    expect(buildFilter({ tab: 'suspended' }, now)).toEqual({ $and: [{ status: 'suspended' }] });
+    expect(buildFilter({ tab: 'suspended' }, now)).toEqual({ $and: [suspendedNowFilter(now)] });
     expect(buildFilter({ tab: 'drivers' }, now)).toEqual({ $and: [{ role: 'driver' }] });
     // "new" = joined on or after 7 days before "today"
     expect(buildFilter({ tab: 'new' }, now).$and[0].createdAt.$gte).toEqual(new Date('2026-11-21T00:00:00Z'));
@@ -140,8 +153,19 @@ describe('buildFilter', () => {
   });
 
   it('"active" also finds older users with no status saved (review: existing users)', () => {
-    expect(buildFilter({ status: 'active' }, now)).toEqual({ $and: [{ status: { $ne: 'suspended' } }] });
-    expect(buildFilter({ status: 'suspended' }, now)).toEqual({ $and: [{ status: 'suspended' }] });
+    expect(buildFilter({ status: 'active' }, now)).toEqual({ $and: [activeNowFilter(now)] });
+    expect(activeNowFilter(now).$or).toContainEqual({ status: { $ne: 'suspended' } });
+    expect(buildFilter({ status: 'suspended' }, now)).toEqual({ $and: [suspendedNowFilter(now)] });
+  });
+
+  it('treats a temporary suspension that has ended as active', () => {
+    // Suspended = no end date, or an end date still ahead
+    expect(suspendedNowFilter(now)).toEqual({
+      status: 'suspended',
+      $or: [{ suspendedUntil: null }, { suspendedUntil: { $gt: new Date(now) } }],
+    });
+    // Active = not suspended, or the end date has passed
+    expect(activeNowFilter(now).$or).toContainEqual({ suspendedUntil: { $lte: new Date(now) } });
   });
 
   it('ignores unknown filter values', () => {
