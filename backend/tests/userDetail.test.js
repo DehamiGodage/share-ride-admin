@@ -220,7 +220,17 @@ describe('notes', () => {
   });
 
   it('notes cannot be changed or deleted', async () => {
+    // Query-style
     await expect(UserNote.deleteMany({})).rejects.toThrow(/append-only/);
     await expect(UserNote.updateOne({}, { text: 'x' })).rejects.toThrow(/append-only/);
+    await expect(UserNote.findByIdAndDelete(ID)).rejects.toThrow(/append-only/);
+    // Document-style, on a note that was loaded (review: append-only protection)
+    const note = UserNote.hydrate({ _id: ID, userId: ID, text: 'Old note', authorId: 'A1', createdAt: new Date() });
+    await expect(note.deleteOne()).rejects.toThrow(/append-only/);
+    await expect(note.updateOne({ text: 'changed' })).rejects.toThrow(/append-only/);
+    note.text = 'changed';
+    await expect(note.save()).rejects.toThrow(/append-only/);
+    // Many at once (review: bulkWrite)
+    await expect(UserNote.bulkWrite([{ deleteOne: { filter: { _id: ID } } }])).rejects.toThrow(/append-only/);
   });
 });

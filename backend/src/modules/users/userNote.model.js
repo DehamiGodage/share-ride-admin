@@ -7,7 +7,8 @@ import mongoose from 'mongoose';
   Only admins see them; the user never does.
 
   Notes are a permanent record: there is no edit or delete. A wrong note is corrected by
-  adding a new note. The blocks at the bottom stop any code from changing or removing one.
+  adding a new note. The blocks at the bottom stop any code from changing or removing one:
+  query-style (UserNote.deleteMany...), document-style (note.deleteOne()) and bulkWrite.
 
   PRIVACY: the admin page reminds admins not to type private data (NIC numbers, card numbers,
   full phone numbers, health details) into notes, because notes are not masked.
@@ -41,6 +42,17 @@ const BLOCKED = new Error('user_notes is append-only: notes cannot be changed or
 });
 userNoteSchema.pre('save', function () {
   if (!this.isNew) throw BLOCKED; // saving a NEW note is fine, re-saving an old one is not
+});
+// Document-style changes on a note that was loaded: note.deleteOne(), note.updateOne(...)
+['deleteOne', 'updateOne'].forEach((op) => {
+  userNoteSchema.pre(op, { document: true, query: false }, function () {
+    throw BLOCKED;
+  });
+});
+// Many changes sent at once: UserNote.bulkWrite([...]) could update or delete notes in one call.
+// It is blocked completely; new notes are added one at a time with UserNote.create().
+userNoteSchema.pre('bulkWrite', function () {
+  throw BLOCKED;
 });
 
 const UserNote = mongoose.models.UserNote || mongoose.model('UserNote', userNoteSchema);

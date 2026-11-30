@@ -81,6 +81,21 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------- Privacy
+describe('toListItem (older users from the mobile app)', () => {
+  it('fills in active and local when status or authProvider are missing', () => {
+    const { status, authProvider, ...older } = record; // eslint-disable-line no-unused-vars
+    const item = toListItem(older);
+    expect(item.status).toBe('active');
+    expect(item.authProvider).toBe('local');
+  });
+
+  it('keeps the saved values when they exist', () => {
+    const item = toListItem({ ...record, status: 'suspended', authProvider: 'google' });
+    expect(item.status).toBe('suspended');
+    expect(item.authProvider).toBe('google');
+  });
+});
+
 describe('toListItem (privacy)', () => {
   it('masks email and mobile and never includes secret fields', () => {
     const item = toListItem(record);
@@ -122,6 +137,11 @@ describe('buildFilter', () => {
     expect(buildFilter({ role: 'passenger', tab: 'drivers' }, now, { includeTab: false })).toEqual({
       $and: [{ role: 'passenger' }],
     });
+  });
+
+  it('"active" also finds older users with no status saved (review: existing users)', () => {
+    expect(buildFilter({ status: 'active' }, now)).toEqual({ $and: [{ status: { $ne: 'suspended' } }] });
+    expect(buildFilter({ status: 'suspended' }, now)).toEqual({ $and: [{ status: 'suspended' }] });
   });
 
   it('ignores unknown filter values', () => {

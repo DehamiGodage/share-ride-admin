@@ -145,7 +145,10 @@ export function buildFilter(query, now = Date.now(), { includeTab = true } = {})
 
   // Simple filters: only accepted when the value is one we expect
   if (query.role === 'driver' || query.role === 'passenger') parts.push({ role: query.role });
-  if (query.status === 'active' || query.status === 'suspended') parts.push({ status: query.status });
+  // "Active" means NOT suspended, so it also finds older users with no status saved yet.
+  // ($ne = "not equal": matches 'active' AND documents where the field is missing)
+  if (query.status === 'active') parts.push({ status: { $ne: 'suspended' } });
+  if (query.status === 'suspended') parts.push({ status: 'suspended' });
   if (['male', 'female', 'prefer_not_to_say'].includes(query.gender)) parts.push({ gender: query.gender });
 
   // Join date range from the date pickers. Both checked strictly (see parseDate).
