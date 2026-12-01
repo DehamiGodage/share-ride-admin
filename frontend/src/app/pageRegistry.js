@@ -14,6 +14,9 @@ import KitCheck from '../features/dev/KitCheck';
 import UsersPage from "../pages/users/UsersPage.jsx";
 import UserDetailPage from "../pages/users/UserDetailPage.jsx";
 
+import AccountPage from "../features/account/AccountPage.jsx";
+
+
 export const PAGES = {
   P01: LoginPage,
   P02: ForgotPasswordPage,
@@ -23,4 +26,5 @@ export const PAGES = {
 
   P04: UsersPage, // Users list (Member 2)
   P05: UserDetailPage, // User detail (Member 2)
+  P25: AccountPage //account page (Member 1)
 };
