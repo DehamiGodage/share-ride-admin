@@ -13,6 +13,8 @@
     - sorting on name, joinedAt, status
     - P05: detail (date of birth masked too), reveal (one field, reason of 5+ characters,
       404 for unknown users), notes (newest first, 1-1000 characters)
+    - suspend / reactivate: reason of 5+ characters, version check (409 CONFLICT on a mismatch
+      or when already in that state), version goes up by 1 on each change
 
   All data is invented. Never put real user data in mocks.
 */
@@ -75,6 +77,25 @@ const toDetail = (u) => ({
 // The same error format as the real backend: { error: { code, message } }
 const fail = (status, code, message) => HttpResponse.json({ error: { code, message } }, { status });
 const findUser = (id) => USERS.find((u) => u.id === id);
+
+// Shared checks for suspend and reactivate: user exists, reason, version. Returns an error answer or null.
+function checkStatusChange(u, body) {
+  if (!u) return fail(404, 'NOT_FOUND', 'User not found');
+  if (typeof body.reason !== 'string' || body.reason.trim().length < 5) {
+    return fail(400, 'VALIDATION_ERROR', 'A reason of at least 5 characters is required');
+  }
+  if (!Number.isInteger(body.version)) {
+    return fail(400, 'VALIDATION_ERROR', 'version is required: send the version number you loaded');
+  }
+  if (body.version !== u.version) {
+    return HttpResponse.json({ error: {
+      code: 'CONFLICT',
+      message: 'This user was changed by someone else. Reload the page and try again.',
+      details: { currentVersion: u.version },
+    } }, { status: 409 });
+  }
+  return null;
+}
 
 // Same tab rules as the backend
 const inTab = (u, tab) => {
@@ -158,6 +179,30 @@ export const usersHandlers = [
       return fail(400, 'VALIDATION_ERROR', 'fields must be a non-empty list from: email, mobile, dateOfBirth');
     }
     return HttpResponse.json({ data: Object.fromEntries(fields.map((f) => [f, full[f]])) });
+  }),
+
+  // POST /admin/users/:id/suspend
+  http.post(`${API}/admin/users/:id/suspend`, async ({ params, request }) => {
+    const u = findUser(params.id);
+    const body = await request.json();
+    const problem = checkStatusChange(u, body);
+    if (problem) return problem;
+    if (u.status === 'suspended') return fail(409, 'CONFLICT', 'This user is already suspended. Reactivate them first to change the suspension.');
+    Object.assign(u, { status: 'suspended', suspendedUntil: body.until || null, suspensionReason: body.reason.trim() });
+    u.version += 1;
+    return HttpResponse.json({ data: toDetail(u) });
+  }),
+
+  // POST /admin/users/:id/reactivate
+  http.post(`${API}/admin/users/:id/reactivate`, async ({ params, request }) => {
+    const u = findUser(params.id);
+    const body = await request.json();
+    const problem = checkStatusChange(u, body);
+    if (problem) return problem;
+    if (u.status !== 'suspended') return fail(409, 'CONFLICT', 'This user is not suspended.');
+    Object.assign(u, { status: 'active', suspendedUntil: null, suspensionReason: null });
+    u.version += 1;
+    return HttpResponse.json({ data: toDetail(u) });
   }),
 
   // GET /admin/users/:id/notes (P05)

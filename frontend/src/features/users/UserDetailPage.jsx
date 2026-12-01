@@ -6,16 +6,19 @@
     - a profile card with every field the admin may see. Email, mobile and date of birth are
       MASKED, each with its own "Reveal" button
     - an internal notes panel (read, and add a new note)
+    - Suspend / Reactivate buttons in the header
 
   Backend endpoints (backend/src/modules/users/userDetail.routes.js):
     GET  /admin/users/:id          the masked profile
     POST /admin/users/:id/reveal   one field in full, with a reason (written to the audit log)
     GET  /admin/users/:id/notes    notes, newest first
     POST /admin/users/:id/notes    add a note
+    POST /admin/users/:id/suspend      suspend (reason, duration, version)   (userStatus.routes.js)
+    POST /admin/users/:id/reactivate   reactivate (reason, version)
 
   Who sees what (team permission matrix):
-    Super Admin, Operations   everything, including Reveal and Add note
-    Safety                    the profile and notes, but no Reveal and no Add note
+    Super Admin, Operations   everything, including Reveal, Add note, Suspend and Reactivate
+    Safety                    the profile and notes, Suspend and Reactivate; no Reveal, no Add note
   The buttons are hidden for roles that can't use them. The BACKEND still checks every request,
   so hiding a button is only for a cleaner screen, not the actual protection.
 
@@ -24,6 +27,11 @@
     - A revealed value is kept only in this page's memory, never saved in the browser.
       It hides itself again after 60 seconds, and is gone when the admin leaves the page.
     - The admin is told the reveal was recorded in the audit log.
+
+  "version" (stale-data protection):
+    Suspend and Reactivate send back the user's version number. If another admin changed the
+    user after this page loaded, the backend answers 409 CONFLICT. The page then says so and
+    loads the user again, so the admin sees the current state before trying again.
 */
 
 // React hooks: useState = remember a value, useEffect = run code after showing the page
@@ -40,6 +48,8 @@ import {
 } from '../../shared/components';
 // Date formatting in Sri Lanka time (Asia/Colombo)
 import { formatDate, formatDateTime } from '../../shared/utils/format.js';
+// Suspend dialog with a duration (the shared ConfirmDialog only has a reason box)
+import SuspendDialog from './SuspendDialog.jsx';
 import './userDetail.css';
 
 const REVEAL_SECONDS = 60; // how long a revealed value stays on screen
@@ -54,6 +64,14 @@ const REVEAL_REASONS = [
   'Verifying identity for a support request',
   'Following up a safety incident',
   'Legal or police request',
+];
+
+// Reasons for reactivating (the shared ConfirmDialog asks for one before the button works)
+const REACTIVATE_REASONS = [
+  'Appeal accepted',
+  'Suspended by mistake',
+  'Issue resolved with the user',
+  'Investigation closed with no action',
 ];
 
 // Turns 'prefer_not_to_say' into 'Prefer not to say' for display
@@ -93,6 +111,7 @@ export default function UserDetailPage() {
 
   const canReveal = can('users', 'full');   // Super Admin and Operations
   const canAddNote = can('users', 'full');
+  const canChangeStatus = can('users', 'suspend'); // Super Admin, Operations, Safety
 
   // ---------- Loading the user and the notes ----------
   // "reloads" goes up by 1 when the admin clicks Retry, to load again.
@@ -121,6 +140,36 @@ export default function UserDetailPage() {
   }, [id, requestKey]);
 
   const { user, notes, error } = result;
+  const reload = () => setReloads((n) => n + 1);
+
+  // ---------- Suspend and reactivate ----------
+  // Which dialog is open: 'suspend', 'reactivate' or null
+  const [statusDialog, setStatusDialog] = useState(null);
+  const [statusBusy, setStatusBusy] = useState(false); // stops double clicks while saving
+
+  /*
+    Sends suspend or reactivate. On success the page shows the answer (the updated user, with
+    its new version). On 409 (someone else changed the user) it explains and reloads.
+  */
+  async function changeStatus(action, body) {
+    setStatusDialog(null);
+    setStatusBusy(true);
+    try {
+      const res = await api.post(`/admin/users/${id}/${action}`, { ...body, version: user.version });
+      setResult((r) => ({ ...r, user: res.data }));
+      toast.success(action === 'suspend' ? `${user.name} is suspended.` : `${user.name} is active again.`);
+    } catch (err) {
+      if (err.status === 409) {
+        // Either another admin changed the user, or it was already in that state
+        toast.error(`${err.message} The page has been refreshed.`);
+        reload();
+      } else {
+        toast.error(err.message || 'Could not change the status.');
+      }
+    } finally {
+      setStatusBusy(false);
+    }
+  }
 
   // ---------- Reveal ----------
   // Which field the dialog is asking about (null = dialog closed)
@@ -205,7 +254,7 @@ export default function UserDetailPage() {
   if (error) {
     return (
       <section className="ud">
-        <ErrorState message={error.message} onRetry={() => setReloads((n) => n + 1)} />
+        <ErrorState message={error.message} onRetry={reload} />
       </section>
     );
   }
@@ -233,6 +282,23 @@ export default function UserDetailPage() {
             <span>Joined {formatDate(user.joinedAt)}</span>
           </p>
         </div>
+
+        {/* Suspend or Reactivate, depending on the current status (only for allowed roles) */}
+        {canChangeStatus && (
+          <div className="ud__actions">
+            {user.status === 'suspended' ? (
+              <button type="button" className="btn btn--primary" disabled={statusBusy}
+                onClick={() => setStatusDialog('reactivate')}>
+                {statusBusy ? 'Saving…' : 'Reactivate'}
+              </button>
+            ) : (
+              <button type="button" className="btn btn--danger" disabled={statusBusy}
+                onClick={() => setStatusDialog('suspend')}>
+                {statusBusy ? 'Saving…' : 'Suspend'}
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       {/* Suspension details, only for suspended users */}
@@ -303,6 +369,26 @@ export default function UserDetailPage() {
           )}
         </article>
       </div>
+
+      {/* ---------- Suspend dialog (reason + how long) ---------- */}
+      <SuspendDialog
+        open={statusDialog === 'suspend'}
+        userName={user.name}
+        onConfirm={({ reason, until }) => changeStatus('suspend', until ? { reason, until } : { reason })}
+        onCancel={() => setStatusDialog(null)}
+      />
+
+      {/* ---------- Reactivate dialog (shared ConfirmDialog with a required reason) ---------- */}
+      <ConfirmDialog
+        open={statusDialog === 'reactivate'}
+        title={`Reactivate ${user.name}`}
+        message="The user can sign in and use the app again. This is recorded in the audit log."
+        confirmLabel="Reactivate"
+        requireReason
+        reasonOptions={REACTIVATE_REASONS}
+        onConfirm={(reason) => changeStatus('reactivate', { reason })}
+        onCancel={() => setStatusDialog(null)}
+      />
 
       {/* ---------- Reveal dialog (shared ConfirmDialog with a required reason) ---------- */}
       <ConfirmDialog
