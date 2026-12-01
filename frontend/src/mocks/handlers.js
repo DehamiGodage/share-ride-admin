@@ -2,7 +2,11 @@
 import { sharedHandlers } from './shared.handlers.js';
 import { usersHandlers } from './users.handlers.js';
 
+import { accountHandlers } from './account.handlers.js';
+
+
 export const handlers = [
   ...sharedHandlers,
   ...usersHandlers,
+  ...accountHandlers,
 ];
