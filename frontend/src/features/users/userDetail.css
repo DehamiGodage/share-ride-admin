@@ -1,0 +1,88 @@
+/*
+  Styles for the P05 User detail page only.
+  Every class starts with "ud" so nothing here changes other members' pages.
+  Colours and sizes come from the shared design tokens (theme/tokens.css).
+*/
+
+/* "← Users" link above the header */
+.ud__back { margin: 0 0 var(--space-3); font-size: 14px; }
+.ud__center { text-align: center; }
+
+/* Header: avatar, name and the status / role / joined line, with the Suspend button on the right */
+.ud__head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
+.ud__actions { margin-left: auto; display: flex; gap: var(--space-2); }
+.ud__head h1 { margin: 0 0 var(--space-1); font-size: 24px; color: var(--color-deep); }
+.ud__avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ede9fe;
+  color: var(--color-deep);
+  font-size: 22px;
+  font-weight: 700;
+}
+.ud__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0; font-size: 14px; color: var(--color-muted); }
+
+/* Red box for suspended users */
+.ud__alert {
+  border: 1px solid var(--color-danger);
+  border-left-width: 4px;
+  border-radius: var(--radius-input);
+  background: #fef2f2;
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  font-size: 14px;
+}
+
+/* Two cards side by side on wide screens, one under the other on narrow screens */
+.ud__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: var(--space-4); align-items: start; }
+.ud__card h2 { margin: 0 0 var(--space-3); font-size: 16px; color: var(--color-deep); }
+
+/* Profile fields: label on the left, value (and buttons) on the right */
+.ud__fields { margin: 0; }
+.ud__field { display: grid; grid-template-columns: 140px 1fr; gap: var(--space-3); padding: 10px 0; border-bottom: 1px solid var(--color-border); }
+.ud__field:last-child { border-bottom: 0; }
+.ud__field dt { font-size: 13px; font-weight: 600; color: var(--color-muted); }
+.ud__field dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: 14px; }
+
+/* Masked and revealed values: same-width font so the *** line up */
+.ud__mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 13px; }
+/* Small Reveal / Hide buttons */
+.ud__small { padding: 2px 10px; font-size: 12px; }
+/* "Revealed · recorded in the audit log" */
+/* Dark amber: the theme's --color-warning is too pale for small text on white (contrast) */
+.ud__revealed { font-size: 12px; color: #92400e; }
+
+/* Grey help text */
+.ud__hint { font-size: 12px; color: var(--color-muted); margin: var(--space-2) 0; }
+
+/* Add-note form */
+.ud__noteform { margin-bottom: var(--space-4); }
+.ud__noteform label { display: block; font-size: 13px; font-weight: 600; margin-bottom: var(--space-1); }
+.ud__noteform textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  padding: 8px 10px;
+  font: inherit;
+  resize: vertical;
+}
+.ud__noteform textarea:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+/* ---------- Suspend dialog (SuspendDialog.jsx) ----------
+   The shared .kit-dialog styles cover the box, select and textarea; these add the duration choice. */
+.sd__duration { border: 0; padding: 0; margin: 12px 0 0; }
+.sd__duration legend { font-size: 13px; font-weight: 600; margin-bottom: 4px; padding: 0; }
+.kit-dialog label.sd__radio { display: inline-flex; align-items: center; gap: 6px; margin: 4px 16px 4px 0; font-weight: 400; }
+.kit-dialog input[type='date'] {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  padding: 8px 10px;
+  font: inherit;
+}
+/* Dark amber for the permanent-suspension note (readable on white) */
+.sd__warn { font-size: 13px; color: #92400e; }

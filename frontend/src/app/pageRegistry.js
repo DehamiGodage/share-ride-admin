@@ -11,10 +11,11 @@ import ResetPasswordPage from "../features/auth/ResetPasswordPage.jsx";
 import KitCheck from '../features/dev/KitCheck';
 
 // Member 2: People (P04-P09)
-import UsersPage from "../pages/users/UsersPage.jsx";
+import UsersPage from "../features/users/UsersPage.jsx";
+import UserDetailPage from "../features/users/UserDetailPage.jsx";
 
+// My account (P25)
 import AccountPage from "../features/account/AccountPage.jsx";
-
 
 export const PAGES = {
   P01: LoginPage,
@@ -24,5 +25,7 @@ export const PAGES = {
   P03: KitCheck, // teammate's page (from develop)
 
   P04: UsersPage, // Users list (Member 2)
-  P25: AccountPage
+  P05: UserDetailPage, // User detail (Member 2)
+
+  P25: AccountPage, // My account (Member 1)
 };

@@ -1,5 +1,5 @@
 /*
-  MOCK API FOR THE USERS PAGES (P04 now, P05 later) - Member 2
+  MOCK API FOR THE USERS PAGES (P04 Users list, P05 User detail) - Member 2
 
   Only used when frontend/.env has VITE_USE_MOCKS=true. MSW (Mock Service Worker) then answers
   the browser's requests with this fake data instead of calling the real backend.
@@ -11,6 +11,10 @@
     - tabs all / passengers / drivers / suspended / new, combined with the filters (AND)
     - search: part of a NAME, or a FULL email / mobile only (privacy rule)
     - sorting on name, joinedAt, status
+    - P05: detail (date of birth masked too), reveal (one field, reason of 5+ characters,
+      404 for unknown users), notes (newest first, 1-1000 characters)
+    - suspend / reactivate: reason of 5+ characters, version check (409 CONFLICT on a mismatch
+      or when already in that state), version goes up by 1 on each change
 
   All data is invented. Never put real user data in mocks.
 */
@@ -49,12 +53,52 @@ const USERS = Array.from({ length: 40 }, (_, i) => {
     authProvider: i % 4 === 0 ? 'google' : 'local',
     gender: i % 9 === 0 ? 'prefer_not_to_say' : i % 2 === 0 ? 'male' : 'female',
     joinedAt: new Date(Date.now() - ((i * 37) % 120) * DAY).toISOString(),
+    fullDateOfBirth: `${1975 + (i % 30)}-${String((i % 12) + 1).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`,
+    suspensionReason: suspended ? 'Repeated no-shows' : null,
     version: 0,
   };
 });
 
-// What the browser receives: everything except the full email and mobile
-const toListItem = ({ fullEmail, fullMobile, ...safe }) => safe; // eslint-disable-line no-unused-vars
+// Notes added while the mock is running (lost on page reload, like any mock data)
+const NOTES = {};
+
+// What the browser receives: everything except the full (secret) values
+// eslint-disable-next-line no-unused-vars
+const toListItem = ({ fullEmail, fullMobile, fullDateOfBirth, suspensionReason, ...safe }) => safe;
+
+// P05 detail: the list fields plus date of birth (masked) and the suspension reason
+const toDetail = (u) => ({
+  ...toListItem(u),
+  dateOfBirth: '**/**/****',
+  suspensionReason: u.suspensionReason,
+  updatedAt: u.joinedAt,
+});
+
+// The same error format as the real backend: { error: { code, message } }
+const fail = (status, code, message) => HttpResponse.json({ error: { code, message } }, { status });
+const findUser = (id) => USERS.find((u) => u.id === id);
+
+// Shared checks for suspend and reactivate: user exists, reason, version. Returns an error answer or null.
+function checkStatusChange(u, body) {
+  if (!u) return fail(404, 'NOT_FOUND', 'User not found');
+  if (typeof body.reason !== 'string' || body.reason.trim().length < 5) {
+    return fail(400, 'VALIDATION_ERROR', 'A reason of at least 5 characters is required');
+  }
+  if (!Number.isInteger(body.version)) {
+    return fail(400, 'VALIDATION_ERROR', 'version is required: send the version number you loaded');
+  }
+  if (body.version !== u.version) {
+    return HttpResponse.json({ error: {
+      code: 'CONFLICT',
+      message: 'This user was changed by someone else. Reload the page and try again.',
+      details: { currentVersion: u.version },
+    } }, { status: 409 });
+  }
+  return null;
+}
+
+// The day (YYYY-MM-DD) in Sri Lanka time, like the backend's "joined from/to" filter
+const colomboDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
 
 // Same tab rules as the backend
 const inTab = (u, tab) => {
@@ -96,8 +140,8 @@ export const usersHandlers = [
       (!p.get('role') || u.roles.includes(p.get('role'))) &&
       (!p.get('status') || u.status === p.get('status')) &&
       (!p.get('gender') || u.gender === p.get('gender')) &&
-      (!p.get('joinedFrom') || u.joinedAt.slice(0, 10) >= p.get('joinedFrom')) &&
-      (!p.get('joinedTo') || u.joinedAt.slice(0, 10) <= p.get('joinedTo')));
+      (!p.get('joinedFrom') || colomboDay(u.joinedAt) >= p.get('joinedFrom')) &&
+      (!p.get('joinedTo') || colomboDay(u.joinedAt) <= p.get('joinedTo')));
 
     const rows = base
       .filter((u) => inTab(u, tab))
@@ -117,5 +161,72 @@ export const usersHandlers = [
           .map((t) => [t, base.filter((u) => inTab(u, t)).length])),
       },
     });
+  }),
+
+  // GET /admin/users/:id (P05)
+  http.get(`${API}/admin/users/:id`, ({ params }) => {
+    const u = findUser(params.id);
+    return u ? HttpResponse.json({ data: toDetail(u) }) : fail(404, 'NOT_FOUND', 'User not found');
+  }),
+
+  // POST /admin/users/:id/reveal (P05). The real backend also writes an audit log entry.
+  http.post(`${API}/admin/users/:id/reveal`, async ({ params, request }) => {
+    const u = findUser(params.id);
+    if (!u) return fail(404, 'NOT_FOUND', 'User not found');
+    const { fields, reason } = await request.json();
+    if (typeof reason !== 'string' || reason.trim().length < 5) {
+      return fail(400, 'VALIDATION_ERROR', 'A written reason is required to reveal private data.');
+    }
+    const full = { email: u.fullEmail, mobile: u.fullMobile, dateOfBirth: u.fullDateOfBirth };
+    if (!Array.isArray(fields) || !fields.length || !fields.every((f) => f in full)) {
+      return fail(400, 'VALIDATION_ERROR', 'fields must be a non-empty list from: email, mobile, dateOfBirth');
+    }
+    return HttpResponse.json({ data: Object.fromEntries(fields.map((f) => [f, full[f]])) });
+  }),
+
+  // POST /admin/users/:id/suspend
+  http.post(`${API}/admin/users/:id/suspend`, async ({ params, request }) => {
+    const u = findUser(params.id);
+    const body = await request.json();
+    const problem = checkStatusChange(u, body);
+    if (problem) return problem;
+    if (u.status === 'suspended') return fail(409, 'CONFLICT', 'This user is already suspended. Reactivate them first to change the suspension.');
+    Object.assign(u, { status: 'suspended', suspendedUntil: body.until || null, suspensionReason: body.reason.trim() });
+    u.version += 1;
+    return HttpResponse.json({ data: toDetail(u) });
+  }),
+
+  // POST /admin/users/:id/reactivate
+  http.post(`${API}/admin/users/:id/reactivate`, async ({ params, request }) => {
+    const u = findUser(params.id);
+    const body = await request.json();
+    const problem = checkStatusChange(u, body);
+    if (problem) return problem;
+    if (u.status !== 'suspended') return fail(409, 'CONFLICT', 'This user is not suspended.');
+    Object.assign(u, { status: 'active', suspendedUntil: null, suspensionReason: null });
+    u.version += 1;
+    return HttpResponse.json({ data: toDetail(u) });
+  }),
+
+  // GET /admin/users/:id/notes (P05)
+  http.get(`${API}/admin/users/:id/notes`, ({ params }) => {
+    if (!findUser(params.id)) return fail(404, 'NOT_FOUND', 'User not found');
+    return HttpResponse.json({ data: NOTES[params.id] || [], meta: { limit: 50 } });
+  }),
+
+  // POST /admin/users/:id/notes (P05)
+  http.post(`${API}/admin/users/:id/notes`, async ({ params, request }) => {
+    if (!findUser(params.id)) return fail(404, 'NOT_FOUND', 'User not found');
+    const text = String((await request.json()).text || '').trim();
+    if (!text) return fail(400, 'VALIDATION_ERROR', 'Note text is required');
+    if (text.length > 1000) return fail(400, 'VALIDATION_ERROR', 'A note can be at most 1000 characters');
+    const note = {
+      id: `NOTE-${Date.now()}`,
+      text,
+      author: { id: 'USR-0001', name: 'Dev Admin', role: 'super_admin' },
+      createdAt: new Date().toISOString(),
+    };
+    NOTES[params.id] = [note, ...(NOTES[params.id] || [])];
+    return HttpResponse.json({ data: note }, { status: 201 });
   }),
 ];

@@ -20,7 +20,7 @@ import { httpError } from '../../core/httpError.js';
 import { revealFields } from '../../core/reveal.js';          // the ONLY way to show masked data
 import { User, USER_PUBLIC_FIELDS } from './users.model.js';
 import { UserNote } from './userNote.model.js';
-import { toListItem } from './users.mapper.js';               // same masked shape as the list
+import { isSuspendedNow, toListItem } from './users.mapper.js'; // same masked shape as the list
 
 const router = express.Router();
 
@@ -39,7 +39,7 @@ const NOTES_PAGE = 50;   // notes returned per request
   An id that isn't a valid MongoDB id (e.g. "abc") gets the same 404 as a missing user, instead
   of a confusing 500 error, and without saying whether the id format was the problem.
 */
-async function loadUser(id, fields = USER_PUBLIC_FIELDS) {
+export async function loadUser(id, fields = USER_PUBLIC_FIELDS) {
   if (!mongoose.isValidObjectId(id)) throw httpError(404, 'NOT_FOUND', 'User not found');
   const user = await User.findById(id).select(fields).lean();
   if (!user) throw httpError(404, 'NOT_FOUND', 'User not found');
@@ -52,11 +52,12 @@ async function loadUser(id, fields = USER_PUBLIC_FIELDS) {
   PRIVACY: date of birth is personal data, so it is masked too. Its real value is only shown
   through POST /reveal, which records who looked and why.
 */
-export function toDetail(u) {
+export function toDetail(u, now = Date.now()) {
   return {
-    ...toListItem(u),
+    ...toListItem(u, now),
     dateOfBirth: u.dateOfBirth ? '**/**/****' : null, // masked; null = not on file
-    suspensionReason: u.suspensionReason ?? null,
+    // Only while the suspension is in force (an ended temporary suspension shows no reason)
+    suspensionReason: isSuspendedNow(u, now) ? u.suspensionReason ?? null : null,
     updatedAt: u.updatedAt ?? null,
   };
 }

@@ -29,6 +29,8 @@ import { User, USER_PUBLIC_FIELDS } from './users.model.js';
 import { toListItem } from './users.mapper.js';
 // P05 detail routes (/:id, /:id/reveal, /:id/notes) live in their own file to keep this one short
 import userDetailRoutes from './userDetail.routes.js';
+// Suspend and reactivate (/:id/suspend, /:id/reactivate)
+import userStatusRoutes from './userStatus.routes.js';
 
 // A mini router for this module. modules/index.js mounts it at /admin/users,
 // so router.get('/') below means GET /admin/users.
@@ -62,35 +64,56 @@ export { toListItem };
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /*
+  Suspended NOW = status 'suspended' AND (no end date OR the end date is still ahead).
+  A temporary suspension whose end date has passed counts as active again.
+  Same rule as isSuspendedNow in users.mapper.js, written as MongoDB filters.
+    $or  = "at least one of these"      $gt = "after"      $lte = "on or before"
+    { suspendedUntil: null } also matches users where the field is missing.
+*/
+export function suspendedNowFilter(now = Date.now()) {
+  return { status: 'suspended', $or: [{ suspendedUntil: null }, { suspendedUntil: { $gt: new Date(now) } }] };
+}
+export function activeNowFilter(now = Date.now()) {
+  return { $or: [{ status: { $ne: 'suspended' } }, { suspendedUntil: { $lte: new Date(now) } }] };
+}
+
+/*
   tabFilter: the extra filter for each tab.
-  Example: tab 'suspended' -> { status: 'suspended' } (MongoDB: "where status is suspended")
+  Example: tab 'drivers' -> { role: 'driver' } (MongoDB: "where role is driver")
   "now" is passed in (instead of reading the clock here) so tests can use a fixed date.
 */
 export function tabFilter(tab, now = Date.now()) {
   switch (tab) {
     case 'passengers': return { role: 'passenger' };
     case 'drivers': return { role: 'driver' };
-    case 'suspended': return { status: 'suspended' };
+    case 'suspended': return suspendedNowFilter(now);
     // $gte = "greater than or equal": joined in the last 7 days
     case 'new': return { createdAt: { $gte: new Date(now - 7 * DAY) } };
     default: return {}; // 'all' or anything unknown: no extra filter
   }
 }
 
+// Sri Lanka is UTC+05:30 all year (no daylight saving), so a Sri Lanka day starts at 18:30 UTC
+// on the day before. Example: 1 Nov in Sri Lanka = 31 Oct 18:30 UTC to 1 Nov 18:29:59.999 UTC.
+const COLOMBO_OFFSET = (5 * 60 + 30) * 60 * 1000;
+
 /*
-  parseDate: checks a date from the URL and turns it into a Date.
+  parseDate: checks a date from the URL and turns it into the START of that day in Sri Lanka.
   It must be exactly YYYY-MM-DD AND a real calendar day. "2026-02-30" is refused: JavaScript
   would quietly turn it into 2 March, so we build the date and check the day didn't change.
   Returns null when the value is empty, and throws a 400 error when it is wrong.
+
+  Why Sri Lanka days: admins pick dates on a Sri Lanka calendar. With UTC days, a user who joined
+  at 2 a.m. on 1 Nov (Sri Lanka) would count as 31 Oct, and wouldn't appear for "from 1 Nov".
 */
 function parseDate(value, name) {
   if (value === undefined || value === '') return null;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
-  const date = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
-  if (!date || date.getUTCDate() !== +match[3] || date.getUTCMonth() !== +match[2] - 1) {
+  const utcMidnight = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
+  if (!utcMidnight || utcMidnight.getUTCDate() !== +match[3] || utcMidnight.getUTCMonth() !== +match[2] - 1) {
     throw httpError(400, 'VALIDATION_ERROR', `${name} must be a real date in the form YYYY-MM-DD`);
   }
-  return date;
+  return new Date(utcMidnight.getTime() - COLOMBO_OFFSET); // 00:00 in Sri Lanka
 }
 
 /*
@@ -145,10 +168,10 @@ export function buildFilter(query, now = Date.now(), { includeTab = true } = {})
 
   // Simple filters: only accepted when the value is one we expect
   if (query.role === 'driver' || query.role === 'passenger') parts.push({ role: query.role });
-  // "Active" means NOT suspended, so it also finds older users with no status saved yet.
-  // ($ne = "not equal": matches 'active' AND documents where the field is missing)
-  if (query.status === 'active') parts.push({ status: { $ne: 'suspended' } });
-  if (query.status === 'suspended') parts.push({ status: 'suspended' });
+  // "Active" means NOT suspended right now: older users with no status saved, and users whose
+  // temporary suspension has ended, are active too. ($ne = "not equal")
+  if (query.status === 'active') parts.push(activeNowFilter(now));
+  if (query.status === 'suspended') parts.push(suspendedNowFilter(now));
   if (['male', 'female', 'prefer_not_to_say'].includes(query.gender)) parts.push({ gender: query.gender });
 
   // Join date range from the date pickers. Both checked strictly (see parseDate).
@@ -158,7 +181,8 @@ export function buildFilter(query, now = Date.now(), { includeTab = true } = {})
     throw httpError(400, 'VALIDATION_ERROR', 'joinedFrom must be on or before joinedTo');
   }
   if (from) parts.push({ createdAt: { $gte: from } }); // $gte = on or after
-  // "to = 2026-11-28" should include users who joined any time ON the 28th, so use the end of that day
+  // "to = 2026-11-28" should include users who joined any time ON the 28th (Sri Lanka time),
+  // so use the end of that Sri Lanka day: 23:59:59.999 +05:30
   if (to) parts.push({ createdAt: { $lte: new Date(to.getTime() + DAY - 1) } }); // $lte = on or before
 
   // Search box (see searchFilter for the privacy rules)
@@ -261,7 +285,7 @@ router.get('/', requirePermission('users', 'view'), async (req, res, next) => {
 
     // Send the answer in the team's list format: { data: [...], meta: {...} }
     res.json({
-      data: rows.map(toListItem), // every record made safe and masked
+      data: rows.map((u) => toListItem(u, now)), // every record made safe and masked
       meta: {
         page,
         limit,
@@ -280,6 +304,8 @@ router.get('/', requirePermission('users', 'view'), async (req, res, next) => {
 
 // P05: /:id, /:id/reveal, /:id/notes. Added AFTER the list route, so GET / is still the list.
 router.use(userDetailRoutes);
+// Suspend and reactivate
+router.use(userStatusRoutes);
 
 // Lets modules/index.js import this router and mount it at /admin/users
 export default router;

@@ -27,7 +27,9 @@ import app from '../src/app.js';
 // The User model, so we can replace its database calls with fakes
 import { User, USER_PUBLIC_FIELDS } from '../src/modules/users/users.model.js';
 // The helper functions exported from the route file, tested one by one
-import { buildFilter, parsePaging, parseSort, searchFilter, toListItem } from '../src/modules/users/users.routes.js';
+import {
+  activeNowFilter, buildFilter, parsePaging, parseSort, searchFilter, suspendedNowFilter, toListItem,
+} from '../src/modules/users/users.routes.js';
 
 // A FAKE user record, as the database COULD return it, INCLUDING secret fields
 // (passwordHash, resetOtpHash). The tests check these secrets never reach the response.
@@ -89,6 +91,17 @@ describe('toListItem (older users from the mobile app)', () => {
     expect(item.authProvider).toBe('local');
   });
 
+  it('shows an ended temporary suspension as active (it ends by itself)', () => {
+    const now = Date.parse('2026-12-01T00:00:00Z');
+    const ended = toListItem({ ...record, status: 'suspended', suspendedUntil: new Date('2026-11-30T00:00:00Z') }, now);
+    expect(ended.status).toBe('active');
+    expect(ended.suspendedUntil).toBeNull();
+    const running = toListItem({ ...record, status: 'suspended', suspendedUntil: new Date('2026-12-14T00:00:00Z') }, now);
+    expect(running.status).toBe('suspended');
+    const permanent = toListItem({ ...record, status: 'suspended', suspendedUntil: null }, now);
+    expect(permanent.status).toBe('suspended');
+  });
+
   it('keeps the saved values when they exist', () => {
     const item = toListItem({ ...record, status: 'suspended', authProvider: 'google' });
     expect(item.status).toBe('suspended');
@@ -116,7 +129,7 @@ describe('buildFilter', () => {
   const now = Date.parse('2026-11-28T00:00:00Z');
 
   it('applies tabs', () => {
-    expect(buildFilter({ tab: 'suspended' }, now)).toEqual({ $and: [{ status: 'suspended' }] });
+    expect(buildFilter({ tab: 'suspended' }, now)).toEqual({ $and: [suspendedNowFilter(now)] });
     expect(buildFilter({ tab: 'drivers' }, now)).toEqual({ $and: [{ role: 'driver' }] });
     // "new" = joined on or after 7 days before "today"
     expect(buildFilter({ tab: 'new' }, now).$and[0].createdAt.$gte).toEqual(new Date('2026-11-21T00:00:00Z'));
@@ -130,7 +143,8 @@ describe('buildFilter', () => {
     // The "new" tab no longer replaces a custom joined-from date
     const f = buildFilter({ joinedFrom: '2026-11-01', tab: 'new' }, now);
     expect(f.$and).toHaveLength(2);
-    expect(f.$and[0].createdAt.$gte).toEqual(new Date('2026-11-01T00:00:00Z'));
+    // 1 Nov in Sri Lanka starts at 31 Oct 18:30 UTC
+    expect(f.$and[0].createdAt.$gte).toEqual(new Date('2026-10-31T18:30:00Z'));
   });
 
   it('can leave the tab out (used for the tab counts)', () => {
@@ -140,8 +154,19 @@ describe('buildFilter', () => {
   });
 
   it('"active" also finds older users with no status saved (review: existing users)', () => {
-    expect(buildFilter({ status: 'active' }, now)).toEqual({ $and: [{ status: { $ne: 'suspended' } }] });
-    expect(buildFilter({ status: 'suspended' }, now)).toEqual({ $and: [{ status: 'suspended' }] });
+    expect(buildFilter({ status: 'active' }, now)).toEqual({ $and: [activeNowFilter(now)] });
+    expect(activeNowFilter(now).$or).toContainEqual({ status: { $ne: 'suspended' } });
+    expect(buildFilter({ status: 'suspended' }, now)).toEqual({ $and: [suspendedNowFilter(now)] });
+  });
+
+  it('treats a temporary suspension that has ended as active', () => {
+    // Suspended = no end date, or an end date still ahead
+    expect(suspendedNowFilter(now)).toEqual({
+      status: 'suspended',
+      $or: [{ suspendedUntil: null }, { suspendedUntil: { $gt: new Date(now) } }],
+    });
+    // Active = not suspended, or the end date has passed
+    expect(activeNowFilter(now).$or).toContainEqual({ suspendedUntil: { $lte: new Date(now) } });
   });
 
   it('ignores unknown filter values', () => {
@@ -149,9 +174,24 @@ describe('buildFilter', () => {
     expect(buildFilter({ role: 'admin', status: 'deleted', gender: 'x', tab: 'weird' }, now)).toEqual({});
   });
 
-  it('includes the whole "joined to" day', () => {
+  it('includes the whole "joined to" day, in Sri Lanka time (review)', () => {
     const f = buildFilter({ joinedTo: '2026-11-28' }, now);
-    expect(f.$and[0].createdAt.$lte).toEqual(new Date('2026-11-28T23:59:59.999Z'));
+    // End of 28 Nov in Sri Lanka = 23:59:59.999 +05:30 = 18:29:59.999 UTC
+    expect(f.$and[0].createdAt.$lte).toEqual(new Date('2026-11-28T23:59:59.999+05:30'));
+    expect(f.$and[0].createdAt.$lte).toEqual(new Date('2026-11-28T18:29:59.999Z'));
+  });
+
+  it('uses Sri Lanka days, so early-morning joiners count on the right day (review)', () => {
+    const f = buildFilter({ joinedFrom: '2026-11-01', joinedTo: '2026-11-01' }, now);
+    const [from, to] = f.$and.map((p) => p.createdAt);
+    const inRange = (iso) => new Date(iso) >= from.$gte && new Date(iso) <= to.$lte;
+    // 02:00 on 1 Nov in Sri Lanka (still 31 Oct in UTC) belongs to 1 Nov
+    expect(inRange('2026-11-01T02:00:00+05:30')).toBe(true);
+    // 23:30 on 1 Nov in Sri Lanka belongs to 1 Nov
+    expect(inRange('2026-11-01T23:30:00+05:30')).toBe(true);
+    // 23:30 on 31 Oct and 00:10 on 2 Nov (Sri Lanka) do not
+    expect(inRange('2026-10-31T23:30:00+05:30')).toBe(false);
+    expect(inRange('2026-11-02T00:10:00+05:30')).toBe(false);
   });
 
   it('rejects dates that are not strict YYYY-MM-DD or not real days (review issue 3)', () => {
