@@ -97,6 +97,9 @@ function checkStatusChange(u, body) {
   return null;
 }
 
+// The day (YYYY-MM-DD) in Sri Lanka time, like the backend's "joined from/to" filter
+const colomboDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
+
 // Same tab rules as the backend
 const inTab = (u, tab) => {
   switch (tab) {
@@ -137,8 +140,8 @@ export const usersHandlers = [
       (!p.get('role') || u.roles.includes(p.get('role'))) &&
       (!p.get('status') || u.status === p.get('status')) &&
       (!p.get('gender') || u.gender === p.get('gender')) &&
-      (!p.get('joinedFrom') || u.joinedAt.slice(0, 10) >= p.get('joinedFrom')) &&
-      (!p.get('joinedTo') || u.joinedAt.slice(0, 10) <= p.get('joinedTo')));
+      (!p.get('joinedFrom') || colomboDay(u.joinedAt) >= p.get('joinedFrom')) &&
+      (!p.get('joinedTo') || colomboDay(u.joinedAt) <= p.get('joinedTo')));
 
     const rows = base
       .filter((u) => inTab(u, tab))

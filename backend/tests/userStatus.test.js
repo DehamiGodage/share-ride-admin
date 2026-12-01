@@ -99,8 +99,41 @@ describe('POST /admin/users/:id/suspend', () => {
       targetId: ID,
       reason: 'Repeated no-shows',
       before: { status: 'active' },
-      after: { status: 'suspended', until: 'permanent', cancelUpcoming: false, notifyUser: false },
+      after: { status: 'suspended', until: 'permanent', cancelUpcomingRequested: false, notifyUserRequested: false },
     });
+  });
+
+  it('records cancelUpcoming / notifyUser as REQUESTED, not as done (review)', async () => {
+    fakeFindById(active);
+    fakeUpdate(suspended);
+    await suspend({ reason: 'Repeated no-shows', version: 3, cancelUpcoming: true, notifyUser: true });
+    const { after } = auditLog.mock.calls[0][0];
+    expect(after).toMatchObject({ cancelUpcomingRequested: true, notifyUserRequested: true });
+    expect(after).not.toHaveProperty('cancelUpcoming');
+    expect(after).not.toHaveProperty('notifyUser');
+  });
+
+  it('accepts only a full ISO date-time with a time zone for until (review)', async () => {
+    const y = new Date().getUTCFullYear() + 1; // next year, so the dates are in the future
+    // Accepted: Z, +05:30, without seconds, with milliseconds (all within 365 days)
+    const soon = new Date(Date.now() + 10 * DAY);
+    const day = soon.toISOString().slice(0, 10);
+    for (const until of [`${day}T18:30:00Z`, `${day}T23:59:59+05:30`, `${day}T18:30Z`, `${day}T18:30:00.000Z`]) {
+      fakeFindById(active);
+      fakeUpdate(suspended);
+      const res = await suspend({ reason: 'Repeated no-shows', version: 3, until });
+      expect(res.status, until).toBe(200);
+      vi.restoreAllMocks();
+    }
+    // Refused: no time, no zone, other formats, impossible dates, not text
+    const find = vi.spyOn(User, 'findById');
+    for (const until of [day, `${day}T18:30:00`, 'Dec 14 2026', '14/12/2026', `${y}-02-30T00:00:00Z`,
+      `${y}-13-01T00:00:00Z`, `${day}T24:00:00Z`, `${day} 18:30:00Z`, 1797000000000]) {
+      const res = await suspend({ reason: 'Repeated no-shows', version: 3, until });
+      expect(res.status, String(until)).toBe(400);
+      expect(res.body.error.message).toMatch(/full ISO date and time/);
+    }
+    expect(find).not.toHaveBeenCalled();
   });
 
   it('suspends until a date', async () => {
@@ -155,7 +188,7 @@ describe('POST /admin/users/:id/suspend', () => {
       [{ reason: 'x'.repeat(501), version: 3 }, /at most 500/],          // too long
       [{ reason: 'Repeated no-shows' }, /version is required/],          // no version
       [{ reason: 'Repeated no-shows', version: '3' }, /version is required/], // version as text
-      [{ reason: 'Repeated no-shows', version: 3, until: 'next week' }, /date and time/],
+      [{ reason: 'Repeated no-shows', version: 3, until: 'next week' }, /full ISO date and time/],
       [{ reason: 'Repeated no-shows', version: 3, until: new Date(Date.now() - DAY).toISOString() }, /future/],
       [{ reason: 'Repeated no-shows', version: 3, until: new Date(Date.now() + 400 * DAY).toISOString() }, /365 days/],
       [{ reason: 'Repeated no-shows', version: 3, notifyUser: 'yes' }, /true or false/],

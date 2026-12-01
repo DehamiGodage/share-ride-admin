@@ -143,7 +143,8 @@ describe('buildFilter', () => {
     // The "new" tab no longer replaces a custom joined-from date
     const f = buildFilter({ joinedFrom: '2026-11-01', tab: 'new' }, now);
     expect(f.$and).toHaveLength(2);
-    expect(f.$and[0].createdAt.$gte).toEqual(new Date('2026-11-01T00:00:00Z'));
+    // 1 Nov in Sri Lanka starts at 31 Oct 18:30 UTC
+    expect(f.$and[0].createdAt.$gte).toEqual(new Date('2026-10-31T18:30:00Z'));
   });
 
   it('can leave the tab out (used for the tab counts)', () => {
@@ -173,9 +174,24 @@ describe('buildFilter', () => {
     expect(buildFilter({ role: 'admin', status: 'deleted', gender: 'x', tab: 'weird' }, now)).toEqual({});
   });
 
-  it('includes the whole "joined to" day', () => {
+  it('includes the whole "joined to" day, in Sri Lanka time (review)', () => {
     const f = buildFilter({ joinedTo: '2026-11-28' }, now);
-    expect(f.$and[0].createdAt.$lte).toEqual(new Date('2026-11-28T23:59:59.999Z'));
+    // End of 28 Nov in Sri Lanka = 23:59:59.999 +05:30 = 18:29:59.999 UTC
+    expect(f.$and[0].createdAt.$lte).toEqual(new Date('2026-11-28T23:59:59.999+05:30'));
+    expect(f.$and[0].createdAt.$lte).toEqual(new Date('2026-11-28T18:29:59.999Z'));
+  });
+
+  it('uses Sri Lanka days, so early-morning joiners count on the right day (review)', () => {
+    const f = buildFilter({ joinedFrom: '2026-11-01', joinedTo: '2026-11-01' }, now);
+    const [from, to] = f.$and.map((p) => p.createdAt);
+    const inRange = (iso) => new Date(iso) >= from.$gte && new Date(iso) <= to.$lte;
+    // 02:00 on 1 Nov in Sri Lanka (still 31 Oct in UTC) belongs to 1 Nov
+    expect(inRange('2026-11-01T02:00:00+05:30')).toBe(true);
+    // 23:30 on 1 Nov in Sri Lanka belongs to 1 Nov
+    expect(inRange('2026-11-01T23:30:00+05:30')).toBe(true);
+    // 23:30 on 31 Oct and 00:10 on 2 Nov (Sri Lanka) do not
+    expect(inRange('2026-10-31T23:30:00+05:30')).toBe(false);
+    expect(inRange('2026-11-02T00:10:00+05:30')).toBe(false);
   });
 
   it('rejects dates that are not strict YYYY-MM-DD or not real days (review issue 3)', () => {

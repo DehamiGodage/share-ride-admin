@@ -93,20 +93,27 @@ export function tabFilter(tab, now = Date.now()) {
   }
 }
 
+// Sri Lanka is UTC+05:30 all year (no daylight saving), so a Sri Lanka day starts at 18:30 UTC
+// on the day before. Example: 1 Nov in Sri Lanka = 31 Oct 18:30 UTC to 1 Nov 18:29:59.999 UTC.
+const COLOMBO_OFFSET = (5 * 60 + 30) * 60 * 1000;
+
 /*
-  parseDate: checks a date from the URL and turns it into a Date.
+  parseDate: checks a date from the URL and turns it into the START of that day in Sri Lanka.
   It must be exactly YYYY-MM-DD AND a real calendar day. "2026-02-30" is refused: JavaScript
   would quietly turn it into 2 March, so we build the date and check the day didn't change.
   Returns null when the value is empty, and throws a 400 error when it is wrong.
+
+  Why Sri Lanka days: admins pick dates on a Sri Lanka calendar. With UTC days, a user who joined
+  at 2 a.m. on 1 Nov (Sri Lanka) would count as 31 Oct, and wouldn't appear for "from 1 Nov".
 */
 function parseDate(value, name) {
   if (value === undefined || value === '') return null;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
-  const date = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
-  if (!date || date.getUTCDate() !== +match[3] || date.getUTCMonth() !== +match[2] - 1) {
+  const utcMidnight = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
+  if (!utcMidnight || utcMidnight.getUTCDate() !== +match[3] || utcMidnight.getUTCMonth() !== +match[2] - 1) {
     throw httpError(400, 'VALIDATION_ERROR', `${name} must be a real date in the form YYYY-MM-DD`);
   }
-  return date;
+  return new Date(utcMidnight.getTime() - COLOMBO_OFFSET); // 00:00 in Sri Lanka
 }
 
 /*
@@ -174,7 +181,8 @@ export function buildFilter(query, now = Date.now(), { includeTab = true } = {})
     throw httpError(400, 'VALIDATION_ERROR', 'joinedFrom must be on or before joinedTo');
   }
   if (from) parts.push({ createdAt: { $gte: from } }); // $gte = on or after
-  // "to = 2026-11-28" should include users who joined any time ON the 28th, so use the end of that day
+  // "to = 2026-11-28" should include users who joined any time ON the 28th (Sri Lanka time),
+  // so use the end of that Sri Lanka day: 23:59:59.999 +05:30
   if (to) parts.push({ createdAt: { $lte: new Date(to.getTime() + DAY - 1) } }); // $lte = on or before
 
   // Search box (see searchFilter for the privacy rules)

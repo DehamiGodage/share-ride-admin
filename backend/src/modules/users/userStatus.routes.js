@@ -14,14 +14,17 @@
     - "version" must be sent back as it was loaded. If someone else changed the user in the
       meantime, the numbers don't match and the answer is 409 CONFLICT, so one admin can't
       silently overwrite another admin's change. The page should then reload the user.
-    - "until" is optional. Without it the suspension is permanent. With it, it must be in the
-      future and at most 365 days ahead; the suspension then ends by itself on that date.
+    - "until" is optional. Without it the suspension is permanent. With it, it must be a full
+      ISO 8601 date and time WITH a time zone (e.g. 2026-12-14T23:59:59+05:30 or ...Z), a real
+      calendar date, in the future and at most 365 days ahead. The suspension then ends by itself.
     - Suspending an already suspended user, or reactivating an active one, is 409 CONFLICT.
 
   Every change is written to the audit log (user.suspend / user.reactivate) with the reason and
   the status before and after. No personal data goes into the audit entry.
 
-  NOT DONE HERE (other members' areas, recorded in the audit entry so nothing is lost):
+  NOT DONE HERE (other members' areas). The two switches are recorded in the audit entry as
+  cancelUpcomingRequested / notifyUserRequested: "Requested" because this module only records
+  the admin's request; it does not cancel rides or send anything itself.
     - cancelUpcoming: cancelling the user's upcoming rides and bookings (Rides & Bookings module)
     - notifyUser:     telling the user by notification or email (Notifications module)
     - blocking sign-in: the MOBILE backend must refuse suspended users when they sign in
@@ -65,13 +68,31 @@ function readVersion(body) {
   return v;
 }
 
-// The end date: optional. Must be a real date in the future, at most 365 days ahead.
+/*
+  A full ISO 8601 date and time with a time zone, and nothing else:
+    2026-12-14T23:59:59+05:30   2026-12-14T18:29:59.000Z   2026-12-14T18:30Z
+  Refused: "2026-12-14" (no time or zone), "Dec 14 2026", "14/12/2026", "2026-12-14T18:30" (no zone).
+  JavaScript's Date would accept many of those and guess (often in the SERVER's time zone), which
+  could end a suspension hours early or late. So we check the exact format first.
+*/
+const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+// Is it a real calendar date and time? (Date would quietly turn 30 February into 2 March.)
+function isRealDateTime([, y, mo, d, h, mi, sec = '0']) {
+  const daysInMonth = new Date(Date.UTC(+y, +mo, 0)).getUTCDate(); // day 0 of next month = last day of this one
+  return +mo >= 1 && +mo <= 12 && +d >= 1 && +d <= daysInMonth && +h <= 23 && +mi <= 59 && +sec <= 59;
+}
+
+// The end date: optional. Must be a full ISO date-time with a zone, a real date, in the future,
+// at most 365 days ahead.
 function readUntil(body, now) {
   if (body?.until === undefined || body.until === null || body.until === '') return null; // permanent
-  const until = new Date(body.until);
-  if (typeof body.until !== 'string' || Number.isNaN(until.getTime())) {
-    throw httpError(400, 'VALIDATION_ERROR', 'until must be a date and time, e.g. 2026-12-31T18:30:00.000Z');
+  const match = typeof body.until === 'string' ? ISO_DATE_TIME.exec(body.until) : null;
+  if (!match || !isRealDateTime(match)) {
+    throw httpError(400, 'VALIDATION_ERROR',
+      'until must be a full ISO date and time with a time zone, e.g. 2026-12-14T23:59:59+05:30');
   }
+  const until = new Date(body.until);
   if (until.getTime() <= now) throw httpError(400, 'VALIDATION_ERROR', 'until must be in the future');
   if (until.getTime() > now + MAX_SUSPEND_DAYS * DAY) {
     throw httpError(400, 'VALIDATION_ERROR', `until can be at most ${MAX_SUSPEND_DAYS} days ahead. For longer, suspend permanently.`);
@@ -148,9 +169,9 @@ router.post('/:id/suspend', requirePermission('users', 'suspend'), async (req, r
       after: {
         status: 'suspended',
         until: until ? until.toISOString() : 'permanent',
-        // Requested, but done by other modules (see the top of this file)
-        cancelUpcoming,
-        notifyUser,
+        // Only REQUESTED here; carried out by other modules (see the top of this file)
+        cancelUpcomingRequested: cancelUpcoming,
+        notifyUserRequested: notifyUser,
       },
     });
 
