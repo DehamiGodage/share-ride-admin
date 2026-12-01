@@ -1,0 +1,55 @@
+.acc { max-width: 880px; }
+.acc__head h1 { margin: 0 0 var(--space-1); color: var(--color-deep); }
+.acc__sub { margin: 0 0 var(--space-4); font-size: 14px; color: var(--color-muted); }
+.acc-stack { display: flex; flex-direction: column; gap: var(--space-4); }
+
+.acc-card h2 { margin: 0 0 var(--space-1); font-size: 18px; line-height: 26px; color: var(--color-deep); }
+.acc-card__hint { margin: 0 0 var(--space-4); font-size: 13px; color: var(--color-muted); }
+
+.acc-form { display: grid; gap: var(--space-3); max-width: 420px; }
+.acc-field { display: flex; flex-direction: column; gap: var(--space-1); border: 0; padding: 0; margin: 0; min-width: 0; }
+.acc-field > label, .acc-field > legend { font-size: 13px; font-weight: 600; padding: 0; }
+.acc-input, .acc-field select { box-sizing: border-box; width: 100%; padding: 9px 10px; font: inherit; font-size: 14px;
+  border: 1px solid var(--color-border); border-radius: var(--radius-input); background: #fff; color: var(--color-ink); }
+.acc-input:focus-visible, .acc-field select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.acc-input[readonly] { background: var(--color-bg); color: var(--color-muted); }
+.acc-note { font-size: 12px; color: var(--color-muted); }
+.acc-error { margin: 0; padding: 8px 10px; font-size: 13px; border-radius: var(--radius-input); background: #fee2e2; color: #991b1b; }
+.acc-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
+
+.acc-pw { display: flex; align-items: center; border: 1px solid var(--color-border); border-radius: var(--radius-input); background: #fff; }
+.acc-pw:focus-within { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.acc-pw input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 9px 10px; font: inherit; font-size: 14px; background: transparent; color: var(--color-ink); }
+.acc-eye { all: unset; cursor: pointer; display: grid; place-items: center; padding: 8px; color: var(--color-muted); }
+.acc-eye:focus-visible { outline: 2px solid var(--color-primary); border-radius: 6px; }
+
+.acc-strength__bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.acc-strength__bar { height: 6px; border-radius: 3px; background: var(--color-border); }
+.acc-strength--1 .acc-strength__bar:nth-child(-n+1) { background: var(--color-danger); }
+.acc-strength--2 .acc-strength__bar:nth-child(-n+2) { background: var(--color-warning); }
+.acc-strength--3 .acc-strength__bar:nth-child(-n+3) { background: var(--color-info); }
+.acc-strength--4 .acc-strength__bar { background: var(--color-success); }
+.acc-strength__label { margin: 4px 0 0; font-size: 12px; min-height: 18px; }
+
+.acc-check { display: flex; align-items: flex-start; gap: var(--space-2); font-size: 14px; }
+.acc-check input { margin-top: 3px; }
+.acc-check small { display: block; color: var(--color-muted); font-size: 12px; }
+
+.acc-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--space-4); margin: 0; font-size: 13px; }
+.acc-facts dt { color: var(--color-muted); }
+.acc-facts dd { margin: 0; }
+
+.acc-status { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); font-size: 14px; }
+
+.acc-panel { border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: var(--space-4); background: var(--color-bg); max-width: 520px; }
+.acc-qr { display: flex; gap: var(--space-4); flex-wrap: wrap; align-items: flex-start; margin: var(--space-3) 0; }
+.acc-qr img { width: 180px; height: 180px; background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-input); }
+.acc-secret { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 14px; letter-spacing: .05em; word-break: break-all; }
+.acc-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: var(--space-3) 0; padding: 0; list-style: none; }
+.acc-codes li { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 14px; padding: 6px 10px; background: #fff;
+  border: 1px solid var(--color-border); border-radius: var(--radius-input); }
+
+.acc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.acc-table th { text-align: left; padding: 8px 10px; color: var(--color-deep); background: #f1efff; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+.acc-table td { padding: 10px; border-bottom: 1px solid var(--color-border); vertical-align: middle; }
+.acc-table__scroll { overflow-x: auto; }
