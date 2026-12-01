@@ -11,8 +11,8 @@ import ResetPasswordPage from "../features/auth/ResetPasswordPage.jsx";
 import KitCheck from '../features/dev/KitCheck';
 
 // Member 2: People (P04-P09)
-import UsersPage from "../pages/users/UsersPage.jsx";
-import UserDetailPage from "../pages/users/UserDetailPage.jsx";
+import UsersPage from "../features/users/UsersPage.jsx";
+import UserDetailPage from "../features/users/UserDetailPage.jsx";
 
 // My account (P25)
 import AccountPage from "../features/account/AccountPage.jsx";
