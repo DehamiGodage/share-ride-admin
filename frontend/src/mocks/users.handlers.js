@@ -15,6 +15,8 @@
       404 for unknown users), notes (newest first, 1-1000 characters)
     - suspend / reactivate: reason of 5+ characters, version check (409 CONFLICT on a mismatch
       or when already in that state), version goes up by 1 on each change
+    - activity: suspends, reactivates and reveals done while the mock runs (newest first), then
+      "Account created". Like the backend, no IP address or browser is included.
 
   All data is invented. Never put real user data in mocks.
 */
@@ -59,8 +61,17 @@ const USERS = Array.from({ length: 40 }, (_, i) => {
   };
 });
 
-// Notes added while the mock is running (lost on page reload, like any mock data)
+// Notes and activity added while the mock is running (lost on page reload, like any mock data)
 const NOTES = {};
+const ACTIVITY = {};
+const DEV_ADMIN = { id: 'USR-0001', name: 'Dev Admin', role: 'super_admin' };
+
+// Records an admin action, like the backend's audit log entry for this user
+function addActivity(userId, action, label, reason, until = null) {
+  const event = { id: `ACT-${Date.now()}-${Math.random()}`, at: new Date().toISOString(), source: 'admin',
+    action, label, result: 'success', by: DEV_ADMIN, reason, until };
+  ACTIVITY[userId] = [event, ...(ACTIVITY[userId] || [])];
+}
 
 // What the browser receives: everything except the full (secret) values
 // eslint-disable-next-line no-unused-vars
@@ -181,6 +192,8 @@ export const usersHandlers = [
     if (!Array.isArray(fields) || !fields.length || !fields.every((f) => f in full)) {
       return fail(400, 'VALIDATION_ERROR', 'fields must be a non-empty list from: email, mobile, dateOfBirth');
     }
+    const names = { email: 'email', mobile: 'mobile number', dateOfBirth: 'date of birth' };
+    addActivity(u.id, 'user.reveal_contact', `Contact details viewed (${fields.map((f) => names[f]).join(', ')})`, reason.trim());
     return HttpResponse.json({ data: Object.fromEntries(fields.map((f) => [f, full[f]])) });
   }),
 
@@ -193,6 +206,7 @@ export const usersHandlers = [
     if (u.status === 'suspended') return fail(409, 'CONFLICT', 'This user is already suspended. Reactivate them first to change the suspension.');
     Object.assign(u, { status: 'suspended', suspendedUntil: body.until || null, suspensionReason: body.reason.trim() });
     u.version += 1;
+    addActivity(u.id, 'user.suspend', body.until ? 'Suspended until a set date' : 'Suspended permanently', body.reason.trim(), body.until || null);
     return HttpResponse.json({ data: toDetail(u) });
   }),
 
@@ -205,7 +219,20 @@ export const usersHandlers = [
     if (u.status !== 'suspended') return fail(409, 'CONFLICT', 'This user is not suspended.');
     Object.assign(u, { status: 'active', suspendedUntil: null, suspensionReason: null });
     u.version += 1;
+    addActivity(u.id, 'user.reactivate', 'Reactivated', body.reason.trim());
     return HttpResponse.json({ data: toDetail(u) });
+  }),
+
+  // GET /admin/users/:id/activity (P05): admin actions newest first, then "Account created"
+  http.get(`${API}/admin/users/:id/activity`, ({ params, request }) => {
+    const u = findUser(params.id);
+    if (!u) return fail(404, 'NOT_FOUND', 'User not found');
+    const p = new URL(request.url).searchParams;
+    const page = Number(p.get('page') || 1);
+    const limit = Number(p.get('limit') || 25);
+    const all = [...(ACTIVITY[u.id] || []), { id: `created-${u.id}`, at: u.joinedAt, source: 'account',
+      action: 'account.created', label: 'Account created in the mobile app', result: 'success', by: null, reason: null, until: null }];
+    return HttpResponse.json({ data: all.slice((page - 1) * limit, page * limit), meta: { page, limit, total: all.length } });
   }),
 
   // GET /admin/users/:id/notes (P05)
