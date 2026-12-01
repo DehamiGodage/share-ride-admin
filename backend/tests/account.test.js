@@ -189,3 +189,43 @@ describe('sessions', () => {
     expect((await request(app).delete('/admin/account/sessions/not-an-id')).status).toBe(404);
   });
 });
+
+describe('trusted devices', () => {
+  const future = new Date(Date.now() + 86400e3);
+  const past = new Date(Date.now() - 86400e3);
+
+  it('lists only unexpired devices, without hashes', async () => {
+    findOneReturns(adminDoc({ trustedDevices: [
+      { _id: 'd1', hash: 'secret-a', expiresAt: future, userAgent: 'Chrome' },
+      { _id: 'd2', hash: 'secret-b', expiresAt: past, userAgent: 'Old browser' },
+    ] }));
+    const res = await request(app).get('/admin/account/trusted-devices');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{ id: 'd1', device: 'Chrome', expiresAt: future.toISOString() }]);
+    expect(JSON.stringify(res.body)).not.toContain('secret-');
+  });
+
+  it('removes one device from MY record only, and audits it', async () => {
+    Admin.updateOne.mockResolvedValue({ modifiedCount: 1 });
+    const res = await request(app).delete('/admin/account/trusted-devices/6650a1b2c3d4e5f6012345dd');
+    expect(res.status).toBe(200);
+    expect(Admin.updateOne).toHaveBeenCalledWith(
+      { _id: ME }, { $pull: { trustedDevices: { _id: '6650a1b2c3d4e5f6012345dd' } } });
+    expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'account.trusted_device_revoke', after: { removed: 1 } }));
+  });
+
+  it('answers 404 for an unknown or invalid device id, and writes no audit entry', async () => {
+    Admin.updateOne.mockResolvedValue({ modifiedCount: 0 });
+    expect((await request(app).delete('/admin/account/trusted-devices/6650a1b2c3d4e5f6012345dd')).status).toBe(404);
+    expect((await request(app).delete('/admin/account/trusted-devices/not-an-id')).status).toBe(404);
+    expect(auditLog).not.toHaveBeenCalled();
+  });
+
+  it('forgets all of them and says how many', async () => {
+    findOneReturns(adminDoc({ trustedDevices: [{ _id: 'd1', expiresAt: future }, { _id: 'd2', expiresAt: future }] }));
+    const res = await request(app).delete('/admin/account/trusted-devices');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ ok: true, removed: 2 });
+    expect(Admin.updateOne).toHaveBeenCalledWith({ _id: ME }, { $set: { trustedDevices: [] } });
+  });
+});

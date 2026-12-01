@@ -9,6 +9,9 @@
     POST   /admin/account/2fa/backup-codes     { currentPassword }  -> { backupCodes }  (shown once)
     GET    /admin/account/sessions             my signed-in browsers
     DELETE /admin/account/sessions/:id         sign one of them out
+    GET    /admin/account/trusted-devices      browsers that skip the 2-step code (30 days)
+    DELETE /admin/account/trusted-devices/:id  make one browser enter a code again
+    DELETE /admin/account/trusted-devices      the same for all of them
 
   Every signed-in admin may use these, and only for THEIR OWN account: the id always comes from the
   access token (req.user), never from the URL or the body. So there is no requirePermission here.
@@ -265,6 +268,41 @@ router.delete('/sessions/:id', async (req, res) => {
 
   await auditLog({ req, action: 'account.session_revoke', targetType: 'session', targetId: req.params.id });
   res.json({ data: { ok: true } });
+});
+
+// ---------- GET /admin/account/trusted-devices ----------
+// Browsers where "trust this device" was ticked at sign-in. They skip the 2-step code until expiresAt.
+router.get('/trusted-devices', async (req, res) => {
+  const admin = await loadMe(req, '+trustedDevices');
+  const now = new Date();
+  const data = (admin.trustedDevices || [])
+    .filter((d) => d.expiresAt > now)
+    .sort((a, b) => b.expiresAt - a.expiresAt)
+    .map((d) => ({ id: String(d._id), device: d.userAgent || '', expiresAt: d.expiresAt })); // never the hash
+  res.json({ data, meta: { page: 1, limit: data.length, total: data.length } });
+});
+
+// ---------- DELETE /admin/account/trusted-devices/:id ----------
+router.delete('/trusted-devices/:id', async (req, res) => {
+  const admin = await loadMe(req);
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'NOT_FOUND', 'Trusted device not found.');
+
+  // $pull on MY record only, so nobody can remove another admin's trusted browser.
+  const result = await Admin.updateOne({ _id: admin._id }, { $pull: { trustedDevices: { _id: req.params.id } } });
+  if (!result.modifiedCount) throw httpError(404, 'NOT_FOUND', 'Trusted device not found.');
+
+  await auditLog({ req, action: 'account.trusted_device_revoke', targetType: 'admin', targetId: String(admin._id), after: { removed: 1 } });
+  res.json({ data: { ok: true } });
+});
+
+// ---------- DELETE /admin/account/trusted-devices ----------
+router.delete('/trusted-devices', async (req, res) => {
+  const admin = await loadMe(req, '+trustedDevices');
+  const removed = (admin.trustedDevices || []).length;
+  await Admin.updateOne({ _id: admin._id }, { $set: { trustedDevices: [] } });
+
+  await auditLog({ req, action: 'account.trusted_device_revoke', targetType: 'admin', targetId: String(admin._id), after: { removed } });
+  res.json({ data: { ok: true, removed } });
 });
 
 export default router;

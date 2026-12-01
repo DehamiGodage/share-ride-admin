@@ -10,6 +10,7 @@ const AUDIT_ACTIONS = [
   'account.2fa_change',
   'account.backup_codes_regenerate',
   'account.session_revoke',
+  'account.trusted_device_revoke',
   'driver.approve',
   'driver.reject',
   'vehicle.approve',
