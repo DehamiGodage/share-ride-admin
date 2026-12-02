@@ -19,6 +19,7 @@ const AUDIT_ACTIONS = [
   'user.reveal_contact',
   'document.view',
   'ride.cancel',
+  'ride.flag',
   'booking.force_cancel',
   'report.resolve',
   'report.dismiss',
