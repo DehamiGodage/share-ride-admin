@@ -18,6 +18,7 @@ import UserDetailPage from "../features/users/UserDetailPage.jsx";
 import RidesPage from "../features/rides/RidesPage.jsx";
 import RideDetailPage from "../features/rides/RideDetailPage.jsx";
 import BookingsPage from "../features/bookings/BookingsPage.jsx";
+import LiveMonitoringPage from "../features/live/LiveMonitoringPage.jsx";
 
 // My account (P25)
 import AccountPage from "../features/account/AccountPage.jsx";
@@ -35,6 +36,7 @@ export const PAGES = {
   P10: RidesPage, // Rides list (Member 3)
   P11: RideDetailPage, // Ride detail (Member 3)
   P12: BookingsPage, // Bookings list (Member 3)
+  P13: LiveMonitoringPage, // Live monitoring (Member 3)
 
   P25: AccountPage, // My account (Member 1)
 };
