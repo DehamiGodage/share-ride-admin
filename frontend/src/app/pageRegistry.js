@@ -27,5 +27,6 @@ export const PAGES = {
   P04: UsersPage, // Users list (Member 2)
   P05: UserDetailPage, // User detail (Member 2)
 
-  P25: AccountPage, // My account (Member 1)
+  
+  'system-health': SystemHealthPage,P25: AccountPage, // My account (Member 1)
 };
