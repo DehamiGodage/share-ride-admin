@@ -1,0 +1,135 @@
+/* Styles for P10 Rides page (uses shared design tokens from theme/tokens.css) */
+.rides__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.rides__head h1 {
+  margin: 0 0 var(--space-1);
+  font-size: 24px;
+  color: var(--color-deep);
+}
+
+.rides__sub {
+  display: block;
+  font-size: 12px;
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.rides__id {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-weight: 600;
+  color: var(--color-deep);
+}
+
+.rides__flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.rides__driver {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rides__avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ede9fe;
+  color: var(--color-deep);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.rides__route {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.rides__seats {
+  min-width: 92px;
+}
+
+.rides__bar {
+  height: 6px;
+  border-radius: 999px;
+  background: #ede9fe;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.rides__bar-fill {
+  height: 100%;
+  background: var(--color-primary);
+  border-radius: 999px;
+}
+
+.rides__bar-fill--full {
+  background: var(--color-success);
+}
+
+.rides__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rides__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-deep);
+  white-space: nowrap;
+}
+
+.rides__pill--women {
+  background: #fdf2f8;
+  border-color: #fbcfe8;
+  color: #9d174d;
+}
+
+.rides__pill--men {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+.rides__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.rides__btn-sm {
+  padding: 4px 8px;
+  font-size: 12px;
+  text-decoration: none;
+}

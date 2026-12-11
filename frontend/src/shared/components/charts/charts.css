@@ -1,0 +1,229 @@
+/* Shared Chart components (owned by Member 3, used by P21 Analytics and P03 Dashboard) */
+.ch-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ch-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ch-card__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-deep);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ch-card__sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.ch-card__badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.ch-card__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ch-card__btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ch-card__privacy {
+  margin: 0;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.ch-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.ch-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--color-ink);
+}
+
+.ch-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ch-legend__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+/* Donut */
+.ch-donut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.ch-donut__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ch-donut__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Funnel */
+.ch-funnel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ch-funnel__step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ch-funnel__meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.ch-funnel__track {
+  height: 22px;
+  border-radius: var(--radius-input);
+  background: #f1efff;
+  overflow: hidden;
+}
+
+.ch-funnel__fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--color-deep), var(--color-primary));
+  border-radius: var(--radius-input);
+  transition: width 0.25s ease;
+}
+
+/* Horizontal bars */
+.ch-hbars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ch-hbar__top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.ch-hbar__track {
+  height: 10px;
+  border-radius: 999px;
+  background: #f1efff;
+  overflow: hidden;
+}
+
+.ch-hbar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+
+/* Heat grid */
+.ch-heat-wrap {
+  overflow-x: auto;
+}
+
+.ch-heat {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 11px;
+}
+
+.ch-heat th {
+  font-weight: 600;
+  color: var(--color-muted);
+  text-align: left;
+  padding: 2px 4px;
+  white-space: nowrap;
+}
+
+.ch-heat td {
+  min-width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.ch-table-wrap {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.ch-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ch-table th,
+.ch-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.ch-table th {
+  background: #f8f7ff;
+  color: var(--color-deep);
+  font-weight: 600;
+}

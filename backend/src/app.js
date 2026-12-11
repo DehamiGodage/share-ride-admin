@@ -6,6 +6,7 @@ import express from 'express';
 import cors from 'cors';
 import connectDB from './config/db.js';
 import { authenticate } from './core/auth.js';
+import { attachLiveWebSocket } from './modules/live/live.ws.js';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
@@ -39,7 +40,10 @@ export default app;
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = process.env.PORT || 4000;
   connectDB()
-    .then(() => app.listen(port, () => console.log(`Backend running on port ${port}`)))
+    .then(() => {
+      const server = app.listen(port, () => console.log(`Backend running on port ${port}`));
+      attachLiveWebSocket(server);
+    })
     .catch((err) => {
       console.error('[db] Connection failed:', err.message);
       process.exit(1);

@@ -1,0 +1,128 @@
+/* Styles for P12 Bookings page (uses shared design tokens from theme/tokens.css) */
+.bk__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.bk__head h1 {
+  margin: 0 0 var(--space-1);
+  font-size: 24px;
+  color: var(--color-deep);
+}
+
+.bk__sub {
+  display: block;
+  font-size: 12px;
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.bk__mono {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-weight: 600;
+  color: var(--color-deep);
+}
+
+.bk__countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #fef3c7;
+  color: #92400e;
+  white-space: nowrap;
+}
+
+.bk__countdown--urgent {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.bk__mode {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-deep);
+  white-space: nowrap;
+}
+
+.bk__drawer-section {
+  margin-bottom: var(--space-5);
+}
+
+.bk__drawer-section h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+  color: var(--color-deep);
+}
+
+.bk__dl {
+  margin: 0;
+}
+
+.bk__dl-row {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: var(--space-2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+}
+
+.bk__dl-row:last-child {
+  border-bottom: 0;
+}
+
+.bk__dl-row dt {
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+.bk__dl-row dd {
+  margin: 0;
+}
+
+.bk__formula {
+  padding: var(--space-3);
+  border-radius: var(--radius-input);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  font-size: 13px;
+}
+
+.bk__segments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bk__segments li {
+  padding: 6px 10px;
+  border-radius: var(--radius-input);
+  background: #f8f7ff;
+  border: 1px solid var(--color-border);
+  font-size: 13px;
+}
+
+.bk__alert {
+  padding: var(--space-3);
+  border-radius: var(--radius-input);
+  background: #fef2f2;
+  border: 1px solid var(--color-danger);
+  border-left-width: 4px;
+  font-size: 13px;
+}
