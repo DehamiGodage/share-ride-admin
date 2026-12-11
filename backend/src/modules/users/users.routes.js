@@ -31,6 +31,8 @@ import { toListItem } from './users.mapper.js';
 import userDetailRoutes from './userDetail.routes.js';
 // Suspend and reactivate (/:id/suspend, /:id/reactivate)
 import userStatusRoutes from './userStatus.routes.js';
+// Account activity timeline (/:id/activity)
+import userActivityRoutes from './userActivity.routes.js';
 
 // A mini router for this module. modules/index.js mounts it at /admin/users,
 // so router.get('/') below means GET /admin/users.
@@ -306,6 +308,8 @@ router.get('/', requirePermission('users', 'view'), async (req, res, next) => {
 router.use(userDetailRoutes);
 // Suspend and reactivate
 router.use(userStatusRoutes);
+// Account activity timeline
+router.use(userActivityRoutes);
 
 // Lets modules/index.js import this router and mount it at /admin/users
 export default router;

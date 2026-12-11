@@ -41,4 +41,6 @@ export const PAGES = {
   P21: AnalyticsPage, // Analytics (Member 3)
 
   P25: AccountPage, // My account (Member 1)
+  
+  'system-health': SystemHealthPage
 };

@@ -7,6 +7,7 @@ import App from './App';
 import { AuthProvider } from './app/AuthContext';
 import { ToastProvider } from './shared/components';
 
+
 async function enableMocks() {
   if (import.meta.env.VITE_USE_MOCKS !== 'true') return;
   try {

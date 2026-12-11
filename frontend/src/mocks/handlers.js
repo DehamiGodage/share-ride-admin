@@ -5,6 +5,8 @@ import { usersHandlers } from './users.handlers.js';
 import { accountHandlers } from './account.handlers.js';
 import { ridesHandlers } from './rides.handlers.js';
 import { analyticsHandlers } from './analytics.handlers.js';
+import { systemHealthHandlers } from "./systemHealth.handlers";
+
 
 
 export const handlers = [
@@ -13,4 +15,5 @@ export const handlers = [
   ...accountHandlers,
   ...ridesHandlers,
   ...analyticsHandlers,
+  ...systemHealthHandlers,
 ];

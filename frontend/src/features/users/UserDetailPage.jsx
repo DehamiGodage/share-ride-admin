@@ -7,6 +7,7 @@
       MASKED, each with its own "Reveal" button
     - an internal notes panel (read, and add a new note)
     - Suspend / Reactivate buttons in the header
+    - an account activity timeline (UserActivity.jsx)
 
   Backend endpoints (backend/src/modules/users/userDetail.routes.js):
     GET  /admin/users/:id          the masked profile
@@ -50,6 +51,8 @@ import {
 import { formatDate, formatDateTime } from '../../shared/utils/format.js';
 // Suspend dialog with a duration (the shared ConfirmDialog only has a reason box)
 import SuspendDialog from './SuspendDialog.jsx';
+// Account activity timeline card (GET /admin/users/:id/activity)
+import UserActivity from './UserActivity.jsx';
 import './userDetail.css';
 
 const REVEAL_SECONDS = 60; // how long a revealed value stays on screen
@@ -141,6 +144,9 @@ export default function UserDetailPage() {
 
   const { user, notes, error } = result;
   const reload = () => setReloads((n) => n + 1);
+  // Goes up after a suspend, reactivate or reveal, so the activity timeline loads the new entry
+  const [activityKey, setActivityKey] = useState(0);
+  const refreshActivity = () => setActivityKey((n) => n + 1);
 
   // ---------- Suspend and reactivate ----------
   // Which dialog is open: 'suspend', 'reactivate' or null
@@ -157,6 +163,7 @@ export default function UserDetailPage() {
     try {
       const res = await api.post(`/admin/users/${id}/${action}`, { ...body, version: user.version });
       setResult((r) => ({ ...r, user: res.data }));
+      refreshActivity();
       toast.success(action === 'suspend' ? `${user.name} is suspended.` : `${user.name} is active again.`);
     } catch (err) {
       if (err.status === 409) {
@@ -199,6 +206,7 @@ export default function UserDetailPage() {
     setRevealField(null);
     try {
       const res = await api.post(`/admin/users/${id}/reveal`, { fields: [field], reason });
+      refreshActivity(); // the reveal is now in the audit log
       setRevealed((r) => ({
         userId: id,
         values: { ...(r.userId === id ? r.values : {}), [field]: res.data[field] ?? '–' },
@@ -370,6 +378,9 @@ export default function UserDetailPage() {
         </article>
       </div>
 
+      {/* ---------- Account activity (full width, under the two cards) ---------- */}
+      <UserActivity userId={id} refreshKey={activityKey} />
+
       {/* ---------- Suspend dialog (reason + how long) ---------- */}
       <SuspendDialog
         open={statusDialog === 'suspend'}
@@ -378,29 +389,37 @@ export default function UserDetailPage() {
         onCancel={() => setStatusDialog(null)}
       />
 
-      {/* ---------- Reactivate dialog (shared ConfirmDialog with a required reason) ---------- */}
-      <ConfirmDialog
-        open={statusDialog === 'reactivate'}
-        title={`Reactivate ${user.name}`}
-        message="The user can sign in and use the app again. This is recorded in the audit log."
-        confirmLabel="Reactivate"
-        requireReason
-        reasonOptions={REACTIVATE_REASONS}
-        onConfirm={(reason) => changeStatus('reactivate', { reason })}
-        onCancel={() => setStatusDialog(null)}
-      />
+      {/* ---------- Reactivate dialog (shared ConfirmDialog with a required reason) ----------
+          Only on the page while open: the shared ConfirmDialog uses fixed ids for its fields
+          (kit-reason-opt), so two of them on one page would share ids, and the Reveal dialog's
+          labels would point at this dialog's hidden fields. One at a time keeps the ids unique. */}
+      {statusDialog === 'reactivate' && (
+        <ConfirmDialog
+          open
+          title={`Reactivate ${user.name}`}
+          message="The user can sign in and use the app again. This is recorded in the audit log."
+          confirmLabel="Reactivate"
+          requireReason
+          reasonOptions={REACTIVATE_REASONS}
+          onConfirm={(reason) => changeStatus('reactivate', { reason })}
+          onCancel={() => setStatusDialog(null)}
+        />
+      )}
 
       {/* ---------- Reveal dialog (shared ConfirmDialog with a required reason) ---------- */}
-      <ConfirmDialog
-        open={Boolean(revealField)}
-        title={`Reveal ${REVEAL_LABELS[revealField] ?? ''}`}
-        message={`This is recorded in the audit log with your name and reason. The value hides again after ${REVEAL_SECONDS} seconds.`}
-        confirmLabel="Reveal"
-        requireReason
-        reasonOptions={REVEAL_REASONS}
-        onConfirm={doReveal}
-        onCancel={() => setRevealField(null)}
-      />
+      {/* Only on the page while open, for the same reason as the Reactivate dialog */}
+      {revealField && (
+        <ConfirmDialog
+          open
+          title={`Reveal ${REVEAL_LABELS[revealField] ?? ''}`}
+          message={`This is recorded in the audit log with your name and reason. The value hides again after ${REVEAL_SECONDS} seconds.`}
+          confirmLabel="Reveal"
+          requireReason
+          reasonOptions={REVEAL_REASONS}
+          onConfirm={doReveal}
+          onCancel={() => setRevealField(null)}
+        />
+      )}
     </section>
   );
 }

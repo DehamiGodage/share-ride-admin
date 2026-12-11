@@ -42,6 +42,10 @@
 .ud__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: var(--space-4); align-items: start; }
 .ud__card h2 { margin: 0 0 var(--space-3); font-size: 16px; color: var(--color-deep); }
 
+/* Activity card: full width under the two cards; the "older" button sits under the timeline */
+.ud__activity { margin-top: var(--space-4); }
+.ud__activity .btn { margin-top: var(--space-3); }
+
 /* Profile fields: label on the left, value (and buttons) on the right */
 .ud__fields { margin: 0; }
 .ud__field { display: grid; grid-template-columns: 140px 1fr; gap: var(--space-3); padding: 10px 0; border-bottom: 1px solid var(--color-border); }
