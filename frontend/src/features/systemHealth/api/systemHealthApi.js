@@ -1,17 +1,11 @@
-const BASE = "/api/admin/system-health";
+import { api } from '../../../shared/api/client.js';
+
+const BASE = '/admin/system-health';
 
 export async function fetchSystemHealth() {
-  const res = await fetch(BASE);
-  if (!res.ok) throw new Error(`Failed to load system health (${res.status})`);
-  return res.json();
+  return api.get(BASE);
 }
 
 export async function runAdminAction(action, payload = {}) {
-  const res = await fetch(`${BASE}/actions/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error("Action failed");
-  return res.json();
+  return api.post(`${BASE}/actions/${action}`, payload);
 }
