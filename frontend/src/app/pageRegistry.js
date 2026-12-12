@@ -24,6 +24,8 @@ import AnalyticsPage from "../features/analytics/AnalyticsPage.jsx";
 // My account (P25)
 import AccountPage from "../features/account/AccountPage.jsx";
 
+import { SystemHealthPage } from "../features/systemHealth/index.js";
+
 export const PAGES = {
   P01: LoginPage,
   P02: ForgotPasswordPage,

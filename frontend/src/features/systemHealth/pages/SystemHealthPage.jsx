@@ -1,11 +1,11 @@
 import { useSystemHealth } from "../hooks/useSystemHealth";
-import ServiceStatusCards from "../components/ServiceStatusCard";
+import ServiceStatusCards from "../components/ServiceStatusCards";
 import DependencyStatus from "../components/DependencyStatus";
 import ExternalProviderStatus from "../components/ExternalProviderStatus";
 import BackgroundJobStatus from "../components/BackgroundJobStatus";
 import ErrorSummary from "../components/ErrorSummary";
 import SuperAdminActions from "../components/SuperAdminActions";
-import "../system-health.css";
+import "../SystemHealth.css";
 
 export default function SystemHealthPage() {
   const { data, loading, error, refresh } = useSystemHealth();
