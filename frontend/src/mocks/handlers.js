@@ -3,6 +3,8 @@ import { sharedHandlers } from './shared.handlers.js';
 import { usersHandlers } from './users.handlers.js';
 
 import { accountHandlers } from './account.handlers.js';
+import { ridesHandlers } from './rides.handlers.js';
+import { analyticsHandlers } from './analytics.handlers.js';
 import { systemHealthHandlers } from "./systemHealth.handlers";
 
 
@@ -11,5 +13,7 @@ export const handlers = [
   ...sharedHandlers,
   ...usersHandlers,
   ...accountHandlers,
+  ...ridesHandlers,
+  ...analyticsHandlers,
   ...systemHealthHandlers,
 ];

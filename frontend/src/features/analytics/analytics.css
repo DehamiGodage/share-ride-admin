@@ -1,0 +1,138 @@
+/* Styles for P21 Analytics page (uses shared design tokens from theme/tokens.css) */
+.an__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.an__head h1 {
+  margin: 0 0 var(--space-1);
+  font-size: 24px;
+  color: var(--color-deep);
+}
+
+.an__sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.an__head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.an__controls {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.an__ctrl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-deep);
+}
+
+.an__ctrl select,
+.an__ctrl input {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+  background: #fff;
+  color: var(--color-ink);
+}
+
+.an__compare {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 0;
+}
+
+.an__saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: var(--space-3);
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.an__saved-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+  font-size: 12px;
+}
+
+.an__saved-pill button {
+  all: unset;
+  cursor: pointer;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.an__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.an__span-2 {
+  grid-column: span 2;
+}
+
+@media (max-width: 960px) {
+  .an__grid {
+    grid-template-columns: 1fr;
+  }
+  .an__span-2 {
+    grid-column: span 1;
+  }
+}
+
+.an__banner {
+  padding: 10px 14px;
+  border-radius: var(--radius-input);
+  background: #ede9fe;
+  color: var(--color-deep);
+  font-size: 13px;
+  margin-bottom: var(--space-4);
+}
+
+@media print {
+  .sidebar,
+  .topbar,
+  .footer,
+  .an__no-print {
+    display: none !important;
+  }
+  .content {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+}

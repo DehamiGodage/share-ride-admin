@@ -316,7 +316,7 @@ export default function LoginPage() {
                 <input
                   id="email"
                   type="email"
-                  placeholder="admin@example.com"
+                  placeholder="admin@gmail.com"
                   autoComplete="username"
                   value={email}
                   disabled={busy}
