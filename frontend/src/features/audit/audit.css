@@ -1,51 +1,389 @@
-/* Styles for the P22 Audit log page only. Every class starts with "aud". Colours come from the shared tokens. */
-.aud { max-width: 1280px; }
-.aud__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-4); }
-.aud__head h1 { margin: 0 0 var(--space-1); color: var(--color-deep); }
-.aud__sub { margin: 0; font-size: 14px; color: var(--color-muted); }
-.aud__tools { display: flex; align-items: center; gap: var(--space-2); }
+/* =========================================
+   P22 — AUDIT LOG PAGE
+   ========================================= */
 
-.aud-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-3); }
-.aud-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--color-deep); }
-.aud-filters input, .aud-filters select {
-  min-width: 150px; box-sizing: border-box; padding: 7px 8px; font: inherit; font-size: 14px; font-weight: 400;
-  border: 1px solid var(--color-border); border-radius: var(--radius-input); background: #fff; color: var(--color-ink);
+.aud {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
-.aud-filters input:focus-visible, .aud-filters select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
-.aud-filters__buttons { display: flex; gap: var(--space-2); }
-.aud-error { flex-basis: 100%; margin: 0; padding: 8px 10px; font-size: 13px; border-radius: var(--radius-input); background: #fee2e2; color: #991b1b; }
 
-.aud-muted { font-size: 12px; color: var(--color-muted); }
-.aud-nowrap { white-space: nowrap; }
-.aud code, .aud-drawer code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
-.aud-action { white-space: nowrap; }
+/* =========================================
+   PAGE HEADER
+   ========================================= */
 
-/* A button that looks like a link (keyboard users open the details from the time cell) */
-.aud-link { all: unset; cursor: pointer; color: var(--color-primary); text-decoration: underline; }
-.aud-link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.aud__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+}
 
-.aud-pager { display: inline-flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.aud-size { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.aud-size select { padding: 4px 6px; font: inherit; border: 1px solid var(--color-border); border-radius: var(--radius-input); }
+.aud__head h1 {
+  margin: 0 0 var(--space-1);
+  font-size: 24px;
+  color: var(--color-deep);
+}
 
-/* Detail panel (uses the shared .kit-drawer styles; only the width and contents are set here) */
-.aud-drawer { width: min(600px, 100vw); }
-.aud-code { margin: 0 0 var(--space-3); }
-.aud-detail { margin: 0 0 var(--space-4); }
-.aud-detail__row { display: grid; grid-template-columns: 110px 1fr; gap: var(--space-3); padding: 9px 0; border-bottom: 1px solid var(--color-border); font-size: 14px; }
-.aud-detail__row:last-child { border-bottom: 0; }
-.aud-detail dt { font-size: 13px; font-weight: 600; color: var(--color-muted); }
-.aud-detail dd { margin: 0; overflow-wrap: anywhere; }
-.aud-reason { white-space: pre-wrap; }
-.aud-drawer__h3 { margin: 0 0 var(--space-2); font-size: 15px; color: var(--color-deep); }
+.aud__sub {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-muted);
+}
 
-.aud-scroll { overflow-x: auto; }
-.aud-diff { width: 100%; border-collapse: collapse; font-size: 13px; }
-.aud-diff th, .aud-diff td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
-.aud-diff thead th { background: #f1efff; color: var(--color-deep); }
-.aud-diff tbody th { font-weight: 600; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
-/* A changed row gets a left bar as well as a tint, so it does not depend on colour alone */
-.aud-diff__changed { background: #fffbeb; box-shadow: inset 3px 0 0 var(--color-warning); }
-.aud-raw { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
-.aud-raw h4 { margin: 0 0 var(--space-1); font-size: 13px; }
-.aud-raw pre { margin: 0; padding: 10px; font-size: 12px; background: #f6f5fb; border-radius: var(--radius-input); overflow: auto; }
+.aud__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* =========================================
+   FILTERS
+   ========================================= */
+
+.aud-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.aud-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-deep);
+}
+
+.aud-filters input,
+.aud-filters select {
+  min-width: 150px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 7px 8px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  background: #fff;
+  color: var(--color-ink);
+}
+
+.aud-filters input:focus-visible,
+.aud-filters select:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.aud-filters__buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.aud-error {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  border-radius: var(--radius-input);
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+/* =========================================
+   AUDIT TABLE
+   Same scrolling behaviour as Users table
+   ========================================= */
+
+.aud .dt {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+/* Independent table scrollbar */
+.aud .dt__scroll {
+  position: relative;
+  max-height: 70vh;
+  overflow: auto;
+}
+
+/* Table */
+.aud .dt table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Sticky table headers */
+.aud .dt th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f1efff;
+  color: var(--color-deep);
+  text-align: left;
+  padding: 10px 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+/* Table cells */
+.aud .dt td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+/* Row hover */
+.aud .dt tbody tr:hover {
+  background: var(--color-bg);
+}
+
+/* Clickable rows */
+.aud .dt tbody tr[data-clickable="true"] {
+  cursor: pointer;
+}
+
+/* =========================================
+   TABLE CONTENT
+   ========================================= */
+
+.aud-muted {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.aud-nowrap {
+  white-space: nowrap;
+}
+
+.aud code,
+.aud-drawer code {
+  font-family: ui-monospace, 'Cascadia Mono',
+    Consolas, monospace;
+  font-size: 12px;
+}
+
+.aud-action {
+  white-space: nowrap;
+}
+
+/* Clickable timestamp */
+.aud-link {
+  all: unset;
+  position: relative;
+  cursor: pointer;
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.aud-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* =========================================
+   TABLE FOOTER AND PAGINATION
+   ========================================= */
+
+.aud .dt__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  background: #fff;
+}
+
+.aud .dt__fresh {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.aud-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.aud-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.aud-size select {
+  padding: 4px 6px;
+  font: inherit;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  background: #fff;
+  color: var(--color-ink);
+}
+
+/* =========================================
+   AUDIT DETAIL DRAWER
+   ========================================= */
+
+.aud-drawer {
+  width: min(600px, 100vw);
+}
+
+.aud-code {
+  margin: 0 0 var(--space-3);
+}
+
+.aud-detail {
+  margin: 0 0 var(--space-4);
+}
+
+.aud-detail__row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: var(--space-3);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 14px;
+}
+
+.aud-detail__row:last-child {
+  border-bottom: 0;
+}
+
+.aud-detail dt {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.aud-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.aud-reason {
+  white-space: pre-wrap;
+}
+
+.aud-drawer__h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 15px;
+  color: var(--color-deep);
+}
+
+/* =========================================
+   BEFORE AND AFTER COMPARISON
+   ========================================= */
+
+.aud-scroll {
+  overflow-x: auto;
+}
+
+.aud-diff {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.aud-diff th,
+.aud-diff td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.aud-diff thead th {
+  background: #f1efff;
+  color: var(--color-deep);
+}
+
+.aud-diff tbody th {
+  font-weight: 600;
+  font-family: ui-monospace, 'Cascadia Mono',
+    Consolas, monospace;
+  font-size: 12px;
+}
+
+/* Highlight changed values */
+.aud-diff__changed {
+  background: #fffbeb;
+  box-shadow: inset 3px 0 0 var(--color-warning);
+}
+
+/* =========================================
+   RAW JSON DATA
+   ========================================= */
+
+.aud-raw {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+}
+
+.aud-raw h4 {
+  margin: 0 0 var(--space-1);
+  font-size: 13px;
+}
+
+.aud-raw pre {
+  margin: 0;
+  padding: 10px;
+  font-size: 12px;
+  background: #f6f5fb;
+  border-radius: var(--radius-input);
+  overflow: auto;
+}
+
+/* =========================================
+   RESPONSIVE DESIGN
+   ========================================= */
+
+@media (max-width: 768px) {
+  .aud-filters label {
+    width: 100%;
+  }
+
+  .aud-filters input,
+  .aud-filters select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .aud .dt__foot {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .aud-pager {
+    gap: var(--space-2);
+  }
+
+  .aud-detail__row {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+}
