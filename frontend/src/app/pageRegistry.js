@@ -26,6 +26,8 @@ import AccountPage from "../features/account/AccountPage.jsx";
 
 import { SystemHealthPage } from "../features/systemHealth/index.js";
 
+import  AuditLogPage  from "../features/audit/AuditLogPage.jsx";
+
 export const PAGES = {
   P01: LoginPage,
   P02: ForgotPasswordPage,
@@ -44,5 +46,7 @@ export const PAGES = {
 
   P25: AccountPage, // My account (Member 1)
   
-  'system-health': SystemHealthPage
+  'system-health': SystemHealthPage,
+
+  P22 : AuditLogPage, // Audit log (Member 2)
 };
