@@ -7,14 +7,19 @@ import cors from 'cors';
 import connectDB from './config/db.js';
 import { authenticate } from './core/auth.js';
 import { attachLiveWebSocket } from './modules/live/live.ws.js';
+import { registerLiveServer } from './modules/system/system.routes.js';
+import { requestMetrics } from './modules/system/system.metrics.js';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
 app.use(express.json());
 
+// Records response time and errors for the System health page.
+// Placed before the routes so every request is counted.
+app.use(requestMetrics);
+
 // Public
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
-
 
 app.use('/auth', authRoutes);
 
@@ -42,7 +47,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   connectDB()
     .then(() => {
       const server = app.listen(port, () => console.log(`Backend running on port ${port}`));
-      attachLiveWebSocket(server);
+      const wss = attachLiveWebSocket(server);
+      if (wss) registerLiveServer(wss);
     })
     .catch((err) => {
       console.error('[db] Connection failed:', err.message);

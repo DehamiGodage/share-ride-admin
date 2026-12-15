@@ -7,6 +7,7 @@ import ridesRoutes from './rides/rides.routes.js';
 import bookingsRoutes from './rides/bookings.routes.js';
 import liveRoutes from './live/live.routes.js';
 import analyticsRoutes from './analytics/analytics.routes.js';
+import systemRoutes from './system/system.routes.js';
 import { Ride, Booking } from './rides/rides.model.js';
 
 const router = express.Router();
@@ -46,9 +47,6 @@ router.use('/rides', ridesRoutes);
 router.use('/bookings', bookingsRoutes);
 router.use('/live', liveRoutes);
 router.use('/analytics', analyticsRoutes);
-
-// Each member adds ONE line for their own module, for example:
-// import usersRoutes from './users/users.routes.js';
-// router.use('/users', usersRoutes);
+router.use('/system', systemRoutes);
 
 export default router;

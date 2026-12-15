@@ -24,7 +24,7 @@ import AnalyticsPage from "../features/analytics/AnalyticsPage.jsx";
 // My account (P25)
 import AccountPage from "../features/account/AccountPage.jsx";
 
-import { SystemHealthPage } from "../features/systemHealth/index.js";
+import SystemHealthPage from "../features/system/SystemHealthPage.jsx";
 
 import  AuditLogPage  from "../features/audit/AuditLogPage.jsx";
 
@@ -45,8 +45,8 @@ export const PAGES = {
   P21: AnalyticsPage, // Analytics (Member 3)
 
   P25: AccountPage, // My account (Member 1)
-  
-  'system-health': SystemHealthPage,
+   
+  P23 : SystemHealthPage,//
 
   P22 : AuditLogPage, // Audit log (Member 2)
 };
