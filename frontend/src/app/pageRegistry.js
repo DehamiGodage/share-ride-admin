@@ -8,7 +8,7 @@ import LoginPage from "../features/auth/LoginPage.jsx";
 import ForgotPasswordPage from "../features/auth/ForgotPasswordPage.jsx";
 import ResetPasswordPage from "../features/auth/ResetPasswordPage.jsx";
 // Dashboard slot, used for now by a teammate's component check page
-import KitCheck from '../features/dev/KitCheck';
+import DashboardPage from '../features/dashboard/DashboardPage.jsx';
 
 // Member 2: People (P04-P09)
 import UsersPage from "../features/users/UsersPage.jsx";
@@ -33,7 +33,7 @@ export const PAGES = {
   P02: ForgotPasswordPage,
   P02_RESET: ResetPasswordPage,
 
-  P03: KitCheck, // teammate's page (from develop)
+  P03: DashboardPage, // teammate's page (from develop)
 
   P04: UsersPage, // Users list (Member 2)
   P05: UserDetailPage, // User detail (Member 2)
