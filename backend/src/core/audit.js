@@ -25,7 +25,7 @@ const KNOWN = new Set(AUDIT_ACTIONS);
 
   By default it never throws, so a database hiccup does not break the admin's request. The failure is logged.
 */
-async function auditLog({ req, actor, action, targetType, targetId, result = 'success', reason, before, after, strict = false }) {
+async function auditLog({ req, actor, action, targetType, targetId, result = 'success', reason, before, after, strict = false, session }) {
   if (!KNOWN.has(action)) console.warn(`[audit] unknown action "${action}". Add it to core/auditActions.js`);
 
   const who = actor || req?.user || {};
@@ -54,6 +54,7 @@ async function auditLog({ req, actor, action, targetType, targetId, result = 'su
   }
 
   try {
+    if (session) return (await AuditLog.create([entry], { session }))[0];
     return await AuditLog.create(entry);
   } catch (err) {
     console.error('[audit] FAILED to save entry:', err.message, entry);
