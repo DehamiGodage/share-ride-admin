@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { api } from '../../shared/api/client.js';
 import { formatDateTime } from '../../shared/utils/format.js';
 import FormDrawer from './FormDrawer.js';
+import FormDrawer from './FormDrawer.jsx';
 import { ROLES, ROLE_INFO } from './adminsLabels.js';
 
 export default function InviteDrawer({ onClose, onInvited }) {

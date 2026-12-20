@@ -29,6 +29,9 @@ import SystemHealthPage from "../features/system/SystemHealthPage.jsx";
 import  AuditLogPage  from "../features/audit/AuditLogPage.jsx";
 import MaintenancePage from "../features/systemPages/MaintenancePage.jsx";
 
+import AdminAccountsPage from "../features/admins/AdminAccountsPage.jsx";
+import AcceptInvitePage from "../features/admins/AcceptInvitePage.jsx";
+
 export const PAGES = {
   P01: LoginPage,
   P02: ForgotPasswordPage,
@@ -47,7 +50,12 @@ export const PAGES = {
 
   P25: AccountPage, // My account (Member 1)
    
-  P23 : SystemHealthPage,//
+  P23 : SystemHealthPage,// member 5
+
+  P22 : AuditLogPage, // Audit log (Member 1)
+
+  P24 : AdminAccountsPage, // Admin accounts (Member 1)
+  P24_INVITE: AcceptInvitePage,
 
   P22 : AuditLogPage, // Audit log (Member 2)
   

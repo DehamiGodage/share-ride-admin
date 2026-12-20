@@ -11,6 +11,7 @@ import { registerLiveServer } from './modules/system/system.routes.js';
 import { requestMetrics } from './modules/system/system.metrics.js';
 import { randomBytes } from 'node:crypto';
 import publicRoutes from './modules/system/public.routes.js';
+import inviteRoutes from './modules/admins/invite.public.routes.js';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
@@ -23,6 +24,7 @@ app.use(requestMetrics);
 // Public
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
+app.use('/auth/invite', inviteRoutes);  
 app.use('/auth', authRoutes);
 
 app.use('/public', publicRoutes);   // no sign-in needed
