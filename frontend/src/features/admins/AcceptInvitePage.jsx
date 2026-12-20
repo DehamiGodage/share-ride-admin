@@ -13,6 +13,7 @@ import { api } from '../../shared/api/client.js';
 import { passwordStrength } from '../auth/passwordStrength.js';
 import PasswordInput from '../account/PasswordInput.jsx';
 import { roleLabel } from './adminsLabels.js';
+import { downloadBackupCodes, warnIfUnsaved } from './backupCodes.js';
 import './admins.css';
 
 const NOAUTH = { auth: false };
@@ -20,11 +21,15 @@ const groupKey = (s) => String(s).replace(/(.{4})/g, '$1 ').trim();
 
 export default function AcceptInvitePage() {
   const [sp] = useSearchParams();
-  const navigate = useNavigate();
   const token = sp.get('token') || '';
+  return <InviteSetup key={token} token={token} />;
+}
+
+function InviteSetup({ token }) {
+  const navigate = useNavigate();
   const base = `/auth/invite/${encodeURIComponent(token)}`;
 
-  const [step, setStep] = useState('checking'); // checking | invalid | password | authenticator | codes
+  const [step, setStep] = useState(token ? 'checking' : 'invalid'); // checking | invalid | password | authenticator | codes
   const [info, setInfo] = useState(null);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -32,14 +37,18 @@ export default function AcceptInvitePage() {
   const [code, setCode] = useState('');
   const [codes, setCodes] = useState([]);
   const [saved, setSaved] = useState(false);
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const isReset = info?.kind === 'reset_2fa';
   const strength = useMemo(() => passwordStrength(password), [password]);
 
+  // Only attach the browser warning while unrecoverable codes are visible.
+  useEffect(() => warnIfUnsaved(step, saved), [step, saved]);
+
   useEffect(() => {
-    if (!token) { setStep('invalid'); return undefined; }
+    if (!token) return;
     let cancelled = false;
     api.get(base, undefined, NOAUTH)
       .then(({ data }) => { if (!cancelled) { setInfo(data); setStep('password'); } })
@@ -47,31 +56,48 @@ export default function AcceptInvitePage() {
     return () => { cancelled = true; };
   }, [token, base]);
 
-  async function fail(err) {
+  function fail(err) {
     if (err.status === 410) { setStep('invalid'); return; }
     setError(err.message || 'Something went wrong. Try again.');
   }
 
   async function start(e) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true); setError('');
     try {
       const { data } = await api.post(`${base}/start`, { password }, NOAUTH);
       setSetup(data); setCode(''); setStep('authenticator');
-    } catch (err) { await fail(err); } finally { setBusy(false); }
+    } catch (err) { fail(err); } finally { setBusy(false); }
   }
 
   async function complete(e) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true); setError('');
     try {
       const { data } = await api.post(`${base}/complete`, { code: code.replace(/\s/g, '') }, NOAUTH);
+      setCode(''); setSaved(false); setNotice('');
       setCodes(data.backupCodes); setPassword(''); setConfirm(''); setSetup(null); setStep('codes');
-    } catch (err) { await fail(err); } finally { setBusy(false); }
+    } catch (err) { fail(err); } finally { setBusy(false); }
   }
 
   async function copyCodes() {
-    try { await navigator.clipboard.writeText(codes.join('\n')); } catch { /* the codes are on screen, they can be copied by hand */ }
+    try {
+      await navigator.clipboard.writeText(codes.join('\n'));
+      setNotice('Copied. Save your codes in a private place.');
+    } catch {
+      setNotice('Copy is unavailable. Select the codes or download the file.');
+    }
+  }
+
+  function downloadCodes() {
+    try {
+      downloadBackupCodes(codes);
+      setNotice('Download requested. Check the file before confirming.');
+    } catch {
+      setNotice('Download is unavailable. Copy the codes instead.');
+    }
   }
 
   const canStart = isReset ? password.length > 0 : strength.ok && password === confirm;
@@ -85,7 +111,7 @@ export default function AcceptInvitePage() {
           <>
             <h1>This link is not valid</h1>
             <p>It may have been used already, expired (links last 48 hours), been cancelled, or been replaced by a newer one. Ask a Super Admin to send you a new link.</p>
-            <button type="button" className="btn" onClick={() => navigate('/login')}>Go to sign in</button>
+            <button type="button" className="btn" onClick={() => navigate('/login', { replace: true })}>Go to sign in</button>
           </>
         )}
 
@@ -127,7 +153,7 @@ export default function AcceptInvitePage() {
             </label>
             {error && <p className="adm-error" role="alert">{error}</p>}
             <div className="adm-actions">
-              <button type="button" className="btn" onClick={() => { setError(''); setStep('password'); }}>Back</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => { setError(''); setStep('password'); }}>Back</button>
               <button type="submit" className="btn btn--primary" disabled={code.replace(/\s/g, '').length !== 6 || busy}>{busy ? 'Checking…' : 'Finish setup'}</button>
             </div>
           </form>
@@ -138,12 +164,23 @@ export default function AcceptInvitePage() {
             <h1>Save your backup codes</h1>
             <p>{isReset ? 'Your authenticator is set up again.' : 'Your account is ready.'} If you lose your phone, each code below can be used once instead of the 6-digit code. They are shown <strong>only now</strong>.</p>
             <ul className="acc-invite__codes">{codes.map((c) => <li key={c}><code>{c}</code></li>)}</ul>
-            <button type="button" className="btn" onClick={copyCodes}>Copy all codes</button>
+            <div className="adm-actions acc-invite__tools">
+              <button type="button" className="btn" onClick={copyCodes}>Copy all codes</button>
+              <button type="button" className="btn" onClick={downloadCodes}>Download .txt</button>
+            </div>
+            {notice && <p role="status" className="adm-muted">{notice}</p>}
+            {!saved && (
+              <p role="alert" className="acc-invite__warning">
+                Save these codes before leaving. You cannot view them again.
+                Keep the text file private and remove it from shared devices.
+              </p>
+            )}
             <label className="adm-check"><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> I have saved these codes somewhere safe</label>
-            <div className="adm-actions"><button type="button" className="btn btn--primary" disabled={!saved} onClick={() => navigate('/login')}>Go to sign in</button></div>
+            <div className="adm-actions"><button type="button" className="btn btn--primary" disabled={!saved} onClick={() => navigate('/login', { replace: true })}>Go to sign in</button></div>
           </>
         )}
       </section>
     </main>
   );
 }
+
