@@ -29,6 +29,13 @@ const AUDIT_ACTIONS = [
   'admin.invite',
   'role.change',
   'audit.export',
+  'admin.invite_resend',
+  'admin.invite_revoke',
+  'admin.invite_accept',
+  'admin.deactivate',
+  'admin.reactivate',
+  'admin.force_signout',
+  'admin.reset_2fa',
 ];
 
 export { AUDIT_ACTIONS };
