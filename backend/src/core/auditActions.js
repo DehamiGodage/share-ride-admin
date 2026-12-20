@@ -29,6 +29,7 @@ const AUDIT_ACTIONS = [
   'admin.invite',
   'role.change',
   'audit.export',
+  'access.request',
 ];
 
 export { AUDIT_ACTIONS };

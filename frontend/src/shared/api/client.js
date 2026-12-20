@@ -26,6 +26,7 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.details = details;
+    this.errorId = errorId;
   }
 }
 
@@ -52,12 +53,15 @@ async function parseResponse(response) {
 // Convert backend errors into ApiError.
 function toError(response, data) {
   const error = data?.error;
+  const message = error?.message || 'Something went wrong.';
 
   return new ApiError(
     response.status,
     error?.code || 'SERVER_ERROR',
-    error?.message || 'Something went wrong.',
-    error?.details
+    // A server error shows its ID wherever a page shows the message
+    error?.errorId ? `${message} (Error ID: ${error.errorId})` : message,
+    error?.details,
+    error?.errorId
   );
 }
 

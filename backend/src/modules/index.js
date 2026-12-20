@@ -9,6 +9,7 @@ import liveRoutes from './live/live.routes.js';
 import analyticsRoutes from './analytics/analytics.routes.js';
 import systemRoutes from './system/system.routes.js';
 import { Ride, Booking } from './rides/rides.model.js';
+import accessRoutes from './access/access.routes.js';
 
 const router = express.Router();
 
@@ -48,5 +49,6 @@ router.use('/bookings', bookingsRoutes);
 router.use('/live', liveRoutes);
 router.use('/analytics', analyticsRoutes);
 router.use('/system', systemRoutes);
+router.use('/access-requests', accessRoutes);
 
 export default router;
