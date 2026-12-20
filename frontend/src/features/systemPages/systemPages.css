@@ -1,0 +1,31 @@
+/* Styles for the P26 system pages. Every class starts with "sp-". Colours and sizes come from the shared tokens. */
+.sp-full { min-height: 100vh; display: grid; place-items: center; padding: var(--space-4); background: var(--color-bg); }
+.sp-card { width: min(560px, 100%); margin: var(--space-6, 48px) auto; padding: var(--space-5, 28px); background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-card); font-size: 14px; }
+.sp-full .sp-card { margin: 0; }
+.sp-card h1 { margin: 0 0 var(--space-3); font-size: 22px; color: var(--color-deep); }
+.sp-code { margin: 0 0 var(--space-2); font-size: 44px; font-weight: 800; line-height: 1; color: #c4b5fd; }
+.sp-muted { font-size: 12px; color: var(--color-muted); }
+.sp-path { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.sp-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.sp-actions .btn { text-decoration: none; display: inline-block; }
+.sp-ok { padding: 10px 12px; border-radius: var(--radius-input); background: #f0fdf4; color: #166534; }
+.sp-error { margin: 0; padding: 8px 10px; border-radius: var(--radius-input); background: #fee2e2; color: #991b1b; }
+
+.sp-find, .sp-form { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
+.sp-find label, .sp-form label { font-size: 13px; font-weight: 600; }
+.sp-find input, .sp-form textarea { box-sizing: border-box; width: 100%; padding: 9px 10px; font: inherit; border: 1px solid var(--color-border); border-radius: var(--radius-input); }
+.sp-find input:focus-visible, .sp-form textarea:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.sp-form .btn { justify-self: start; }
+.sp-results { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: 6px; }
+
+.sp-errid { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 10px 12px; background: #f6f5fb; border-radius: var(--radius-input); }
+.sp-errid span { font-weight: 600; }
+
+/* Session expired: the page behind the dialog is empty, so it only needs a calm background */
+.sp-expired-page { min-height: 100vh; background: var(--color-bg); }
+
+/* Offline bar and maintenance bar */
+.sp-offline { position: sticky; top: 0; z-index: 300; padding: 8px 16px; text-align: center; font-size: 14px; font-weight: 600; background: #7f1d1d; color: #fff; }
+.sp-offline--back { background: #166534; }
+.sp-maint-bar { padding: 8px 16px; text-align: center; font-size: 13px; background: #fef3c7; color: #92400e; }
+.sp-maint-bar a { color: inherit; font-weight: 700; }

@@ -26,6 +26,8 @@ import {
   saveDevRole,
 } from '../shared/api/devRole.js';
 
+import { markSessionExpired, clearSessionExpired } from '../features/systemPages/sessionNotice.js';
+
 export { getDevRole };
 
 const AuthContext = createContext(null);
@@ -110,40 +112,48 @@ export function AuthProvider({ children }) {
     };
   }, [setSignedIn, setSignedOut]);
 
-  // Automatically sign out when the API session expires.
+  // When the API session expires while the admin is working (P26):
+  // remember the page they were on, so RequireAuth can show the "session expired" dialog,
+  // then sign out locally.
   useEffect(() => {
-    setSessionLostHandler(setSignedOut);
+    setSessionLostHandler(() => {
+      markSessionExpired(window.location.pathname + window.location.search);
+      setSignedOut();
+    });
 
     return () => {
       setSessionLostHandler(null);
     };
   }, [setSignedOut]);
 
- // Called by the login and 2FA pages.
-const signIn = useCallback((session) => {
-  if (
-    !session?.accessToken ||
-    !session?.refreshToken ||
-    !session?.user
-  ) {
-    throw new Error('Invalid authentication session.');
-  }
+  // Called by the login and 2FA pages.
+  const signIn = useCallback((session) => {
+    if (
+      !session?.accessToken ||
+      !session?.refreshToken ||
+      !session?.user
+    ) {
+      throw new Error('Invalid authentication session.');
+    }
 
-  operation.current += 1;
+    operation.current += 1;
 
-  startSession(session);
+    clearSessionExpired(); // P26: a fresh sign-in ends any "session expired" notice
 
-  setSignedIn(
-    session.user,
-    session.permissions
-  );
-}, [setSignedIn]);
+    startSession(session);
 
+    setSignedIn(
+      session.user,
+      session.permissions
+    );
+  }, [setSignedIn]);
 
   // Revoke the session on the backend and clear local tokens.
   const signOut = useCallback(async () => {
     const current = ++operation.current;
     const refreshToken = getRefreshToken();
+
+    clearSessionExpired(); // P26: a manual sign-out is not an expiry, so no dialog
 
     clearSession();
     setError(null);

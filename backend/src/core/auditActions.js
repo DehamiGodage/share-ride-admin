@@ -29,6 +29,7 @@ const AUDIT_ACTIONS = [
   'admin.invite',
   'role.change',
   'audit.export',
+  'access.request',
   'admin.invite_resend',
   'admin.invite_revoke',
   'admin.invite_accept',

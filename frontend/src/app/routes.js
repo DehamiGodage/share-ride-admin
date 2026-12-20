@@ -61,7 +61,7 @@ export const APP_ROUTES = [
   { id: 'P24', path: '/admins', title: 'Admin accounts & roles', roles: [SUPER], group: 'Administration', icon: 'UserCog' },
 
   { id: 'P25', path: '/account', title: 'My account & security', roles: ALL },
-
+  { id: 'P26_MAINTENANCE', path: '/maintenance', title: 'Maintenance' },
   {
     id: 'system-health',
     path: '/admin/system-health',

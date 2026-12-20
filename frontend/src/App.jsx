@@ -1,10 +1,15 @@
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 
 import AppLayout from './app/AppLayout.jsx';
 import RequireAuth from './app/RequireAuth.jsx';
 import RequirePermission from './app/RequirePermission.jsx';
 
-import { NotFound } from './app/SystemPages';
+import {
+  ErrorBoundary,
+  MaintenanceGate,
+  NotFoundPage,
+  OfflineBanner,
+} from './features/systemPages';
 
 import {
   APP_ROUTES,
@@ -55,7 +60,19 @@ function protectedPage(route) {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
+
   return (
+    <>
+      {/* P26: shows a bar at the top when the connection drops */}
+      <OfflineBanner />
+
+      {/* P26: a page that crashes shows the 500 page, and moving to another page clears it */}
+      <ErrorBoundary resetKey={pathname}>
+        <Routes>
+
+          {/* Public pages without sidebar or top bar */}
+          {PUBLIC_ROUTES.map((route) => (
     <Routes>
 
    
@@ -79,21 +96,45 @@ export default function App() {
 
           {APP_ROUTES.map((route) => (
             <Route
-              key={route.id}
+              key={route.path}
               path={route.path}
-              element={protectedPage(route)}
+              element={pageFor({
+                ...route,
+                roles: null,
+              })}
             />
           ))}
 
-          <Route
-            path="*"
-            element={<NotFound />}
-          />
+          {/* All admin pages require authentication */}
+          <Route element={<RequireAuth />}>
 
-        </Route>
+            {/* P26: when maintenance is on, only Super Admins get past this */}
+            <Route element={<MaintenanceGate />}>
 
-      </Route>
+              {/* Authenticated application layout */}
+              <Route element={<AppLayout />}>
 
-    </Routes>
+                {APP_ROUTES.map((route) => (
+                  <Route
+                    key={route.id}
+                    path={route.path}
+                    element={protectedPage(route)}
+                  />
+                ))}
+
+                <Route
+                  path="*"
+                  element={<NotFoundPage />}
+                />
+
+              </Route>
+
+            </Route>
+
+          </Route>
+
+        </Routes>
+      </ErrorBoundary>
+    </>
   );
 }

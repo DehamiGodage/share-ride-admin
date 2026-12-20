@@ -20,7 +20,7 @@ import "./login.css";
 export default function LoginPage() {
   const { signIn, isAuthenticated } = useAuth();
   const location = useLocation();
-
+  
   const [step, setStep] = useState("credentials");
 
   const [email, setEmail] = useState("");

@@ -1,4 +1,5 @@
 import { useAuth } from './AuthContext.jsx';
+import AccessDenied from '../features/systemPages/AccessDenied.jsx';
 
 export default function RequirePermission({
   area,
@@ -28,5 +29,5 @@ export default function RequirePermission({
     );
   }
 
-  return children;
+ return can(area, level) ? children : <AccessDenied area={area} level={level} />;
 }
