@@ -17,6 +17,6 @@ export const handlers = [
   ...ridesHandlers,
   ...analyticsHandlers,
   ...systemHealthHandlers,
-  ...systemPagesHandlers
+  ...systemPagesHandlers,
   ...adminsHandlers,
 ];
