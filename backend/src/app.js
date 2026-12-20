@@ -9,6 +9,7 @@ import { authenticate } from './core/auth.js';
 import { attachLiveWebSocket } from './modules/live/live.ws.js';
 import { registerLiveServer } from './modules/system/system.routes.js';
 import { requestMetrics } from './modules/system/system.metrics.js';
+import inviteRoutes from './modules/admins/invite.public.routes.js';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
@@ -21,6 +22,7 @@ app.use(requestMetrics);
 // Public
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
+app.use('/auth/invite', inviteRoutes);  
 app.use('/auth', authRoutes);
 
 // Everything under /admin goes through authenticate

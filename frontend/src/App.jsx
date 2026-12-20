@@ -59,7 +59,7 @@ export default function App() {
     <Routes>
 
    
-    /* Public pages without sidebar or top bar */
+   {/* Public pages without sidebar or top bar */}
     {PUBLIC_ROUTES.map((route) => (
       <Route
         key={route.path}
