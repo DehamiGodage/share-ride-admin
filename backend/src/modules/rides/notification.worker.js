@@ -15,8 +15,16 @@ export async function publishQueuedCancellations(channel, exchange) {
         recipientUserId: notice.recipientId, title: 'Booking cancelled', body: `Booking ${booking.bookingCode} has been cancelled by an administrator.`,
         data: { bookingId: String(booking._id), rideId: String(booking.rideId), passengerId: booking.passengerId, driverId: booking.driverId, requestedSeats: booking.seats, status: 'CANCELLED' },
       };
-      channel.publish(exchange, event.eventType, Buffer.from(JSON.stringify(event)), { persistent: true, messageId: event.eventId });
-      await channel.waitForConfirms();
+      let unrouted = false;
+      const onReturn = message => { if (message.properties.messageId === event.eventId) unrouted = true; };
+      channel.on('return', onReturn);
+      try {
+        channel.publish(exchange, event.eventType, Buffer.from(JSON.stringify(event)), { persistent: true, mandatory: true, messageId: event.eventId });
+        await channel.waitForConfirms();
+      } finally {
+        channel.off('return', onReturn);
+      }
+      if (unrouted) throw new Error('Notification queue is unavailable.');
       await Booking.updateOne({ _id: booking._id, notificationsSent: { $elemMatch: { id: notice.id, status: 'queued' } } }, { $set: { 'notificationsSent.$.status': 'published' } });
     }
   }
