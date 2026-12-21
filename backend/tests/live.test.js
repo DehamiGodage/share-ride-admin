@@ -100,6 +100,15 @@ describe('GET /admin/live/rides', () => {
     expect(res.body.meta.counts.all).toBe(2);
   });
 
+  it('keeps reported rides approximate without SOS or a current grant', async () => {
+    mockLiveQueries();
+    const reported = { ...activeRides[0], linkedReports: [{ status: 'open' }] };
+    vi.spyOn(Ride, 'find').mockReturnValue({ lean: vi.fn().mockResolvedValue([reported]) });
+    const result = await request(app).get('/admin/live/rides');
+    expect(result.body.data[0].approximate).toBe(true);
+    expect(result.body.data[0].position).not.toEqual(reported.tracking.exactPosition);
+  });
+
   it('unlocks exact coordinates when a break-glass grant is active', async () => {
     mockLiveQueries([{ rideCode: 'R-5501', expiresAt: new Date(Date.now() + 600000) }]);
     const res = await request(app).get('/admin/live/rides');
