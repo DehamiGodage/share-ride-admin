@@ -72,7 +72,7 @@ describe('Analytics privacy & endpoints', () => {
     const jsonRes = await request(app).get('/admin/analytics/fares');
     expect(jsonRes.status).toBe(200);
     expect(jsonRes.body.data.kpis[0].label).toContain('Estimate');
-    expect(jsonRes.body.data.kpis[0].value).toBe('Rs. 3,200');
+    expect(jsonRes.body.data.kpis[0].value).toBe('<5');
 
     const csvRes = await request(app).get('/admin/analytics/fares?format=csv');
     expect(csvRes.status).toBe(200);

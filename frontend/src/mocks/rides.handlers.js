@@ -41,15 +41,13 @@ function toRideDetail(r, analyst = false) {
     driver: analyst ? { id: b.driver.id, name: `Driver ${b.driver.id}` } : b.driver,
   }));
 
-  const bgExpires = MOCK_BREAK_GLASS.get(`${role}:${r.id}`);
-  const breakGlassActive = Boolean(bgExpires && bgExpires > Date.now());
-  const exactAllowed = r.tracking.hasSos || r.linkedReports.some((rep) => rep.status === 'open') || breakGlassActive;
+  const exactAllowed = r.tracking.hasSos;
 
   return {
     ...r,
     driver: analyst ? { ...r.driver, name: `Driver ${r.driver.id}` } : r.driver,
     bookings: rideBookings,
-    pins: exactAllowed || !analyst
+    pins: !analyst
       ? rideBookings.flatMap((b) => [
           { id: `${b.id}-pu`, label: `Pickup: ${b.pickup}`, sublabel: analyst ? b.id : `${b.passenger.name} (${b.seats} seat)`, lat: b.pickupCoords.lat, lng: b.pickupCoords.lng, kind: 'pickup' },
           { id: `${b.id}-do`, label: `Drop-off: ${b.dropoff}`, sublabel: analyst ? b.id : b.passenger.name, lat: b.dropoffCoords.lat, lng: b.dropoffCoords.lng, kind: 'dropoff' },

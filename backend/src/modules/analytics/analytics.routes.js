@@ -112,10 +112,11 @@ async function buildCurrentTab(tab, opts) {
           series: [{ name: 'Sign-ups', type: 'bar', data: bucketCounts(users, 'createdAt') }],
         },
         verificationFunnel: [
-          { label: 'Registered', value: safeCount(totalReg) },
-                    { label: 'Email verified', value: suppressSmallGroup(emailVerified) },
+          { label: 'Registered', value: suppressSmallGroup(totalReg) },
+          { label: 'Email verified', value: suppressSmallGroup(emailVerified) },
         ],
         driverFunnel: [],
+        unavailable: ['Driver application and mobile OTP verification history is unavailable.'],
       };
     }
 
@@ -186,9 +187,9 @@ async function buildCurrentTab(tab, opts) {
       return {
         kpis: [
           { label: 'Avg seat fill rate', value: safeValue(fillRate, rides.length) },
-          { label: 'Cancellation rate', value: safeCount(bookings.length) ? `${((cancelled.length / bookings.length) * 100).toFixed(1)}%` : '0%' },
-          { label: 'No-show rate', value: safeCount(bookings.length) ? `${((noShow / bookings.length) * 100).toFixed(1)}%` : '0%' },
-          { label: 'Request expiry rate', value: safeCount(bookings.length) ? `${((expired / bookings.length) * 100).toFixed(1)}%` : '0%' },
+          { label: 'Cancellation rate', value: safeRate(cancelled.length, bookings.length) },
+          { label: 'No-show rate', value: safeRate(noShow, bookings.length) },
+          { label: 'Request expiry rate', value: safeRate(expired, bookings.length) },
         ],
         fillHeat: makeFillHeat(rides),
         cancellationsByWho: byParty,
@@ -284,8 +285,8 @@ function makeFillHeat(rides) {
 }
 
 function makeOriginDestHeat(rides) {
-  const rows = [...new Set(rides.map(r => r.from))].sort();
-  const cols = [...new Set(rides.map(r => r.to))].sort();
+  const rows = distribution(rides, r => r.from).map(item => item.label).sort();
+  const cols = distribution(rides, r => r.to).map(item => item.label).sort();
   return { rows, cols, values: rows.map(from => cols.map(to => suppressSmallGroup(rides.filter(r => r.from === from && r.to === to).length))) };
 }
 
