@@ -96,8 +96,8 @@ describe('GET /admin/live/rides', () => {
     const res = await request(app).get('/admin/live/rides').set('x-dev-role', 'operations');
     expect(res.status).toBe(200);
     expect(res.body.meta.countsOnly).toBe(true);
-    expect(res.body.data[0].position).toBeNull();
-    expect(res.body.data[0].driver.name).toBe('Driver USR-1004');
+    expect(res.body.data).toEqual([]);
+    expect(res.body.meta.counts.all).toBe(2);
   });
 
   it('unlocks exact coordinates when a break-glass grant is active', async () => {

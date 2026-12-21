@@ -65,12 +65,13 @@ export async function buildLiveSnapshot({ filter = 'all', countsOnly = false, ad
 
   const grantByCode = new Map(activeGrants.map((g) => [g.rideCode, g]));
 
+  if (countsOnly) return { data: [], counts, countsOnly };
+
   const data = filtered
     .map((r) => {
       const code = r.rideCode || String(r._id);
       const grant = grantByCode.get(code);
-      const hasOpenReport = (r.linkedReports || []).some((rep) => rep.status === 'open');
-      const exact = !countsOnly && Boolean(r.hasSos || hasOpenReport || grant);
+      const exact = Boolean(r.hasSos || grant);
       const exactPos = r.tracking?.exactPosition;
       const pos =
         !countsOnly && exactPos?.lat != null && exactPos?.lng != null
@@ -167,6 +168,7 @@ router.post('/:rideId/break-glass', requirePermission('live_map', 'full'), async
     const ride = await Ride.findOne(filter).lean();
     if (!ride) throw httpError(404, 'NOT_FOUND', 'Ride not found');
 
+    if (ride.status !== 'in_progress') throw httpError(409, 'CONFLICT', 'Only active rides can be tracked.');
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
     const code = ride.rideCode || String(ride._id);
 

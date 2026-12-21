@@ -271,8 +271,7 @@ async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
 
   const roundApprox = (v) => Math.round(v * 100) / 100;
   const exactPos = ride.tracking?.exactPosition;
-  const hasOpenReport = (ride.linkedReports || []).some((rep) => rep.status === 'open');
-  const exactAllowed = Boolean(ride.hasSos || hasOpenReport);
+  const exactAllowed = Boolean(ride.hasSos);
 
   return {
     id: ride.rideCode || String(ride._id),

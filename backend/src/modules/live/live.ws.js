@@ -54,7 +54,7 @@ export function attachLiveWebSocket(server) {
       }
 
       wss.handleUpgrade(req, socket, head, (ws) => {
-        ws.adminUser = user;
+        ws.upgradeRequest = req;
         wss.emit('connection', ws, req);
       });
     } catch {
@@ -67,11 +67,16 @@ export function attachLiveWebSocket(server) {
     for (const ws of wss.clients) {
       if (ws.readyState !== 1) continue;
       try {
-        const countsOnly = !can(ws.adminUser.role, 'live_map', 'full');
+        const user = await authenticateWs(ws.upgradeRequest);
+        if (!user || !can(user.role, 'live_map', 'view')) {
+          ws.close(1008, 'Session expired or access revoked');
+          continue;
+        }
+        const countsOnly = !can(user.role, 'live_map', 'full');
         const snap = await buildLiveSnapshot({
           filter: 'all',
           countsOnly,
-          adminId: ws.adminUser.id,
+          adminId: user.id,
         });
         ws.send(JSON.stringify({ type: 'live.snapshot', ...snap }));
       } catch {

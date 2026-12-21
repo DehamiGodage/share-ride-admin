@@ -1,7 +1,7 @@
 /*
   P13 LIVE MONITORING PAGE (route /live)
   Purpose: see what is happening on the road right now and react quickly to trouble (UC-06, UC-13, FR-44).
-  Privacy: approximate (~1 km) positions by default, exact only for active SOS / open report
+  Privacy: approximate (~1 km) positions by default, exact only for active SOS
   or via 15-minute Break-glass with a required written reason.
 */
 
@@ -142,6 +142,7 @@ export default function LiveMonitoringPage() {
 
   const visibleRides = useMemo(() => {
     const q = search.trim().toLowerCase();
+    if (countsOnly) return [];
     return rides.filter((r) => {
       if (filter === 'sos' && !r.hasSos) return false;
       if (filter === 'delayed' && !r.delayed) return false;
@@ -150,7 +151,7 @@ export default function LiveMonitoringPage() {
       if (!q) return true;
       return `${r.rideId} ${r.from} ${r.to} ${r.driver?.name || ''}`.toLowerCase().includes(q);
     });
-  }, [rides, filter, search]);
+  }, [rides, filter, search, countsOnly]);
 
   const selectedRide = useMemo(
     () => visibleRides.find((r) => r.rideId === selectedId) || visibleRides[0] || null,
@@ -268,7 +269,7 @@ export default function LiveMonitoringPage() {
       {loading && <LoadingSkeleton lines={8} />}
       {!loading && error && <ErrorState message={error.message} onRetry={refresh} />}
 
-      {!loading && !error && visibleRides.length === 0 && (
+      {!loading && !error && !countsOnly && visibleRides.length === 0 && (
         <div className="card">
           <EmptyState
             title="No rides in progress right now"
@@ -282,7 +283,7 @@ export default function LiveMonitoringPage() {
         </div>
       )}
 
-      {!loading && !error && visibleRides.length > 0 && (
+      {!loading && !error && (countsOnly || visibleRides.length > 0) && (
         <div className="live__layout">
           {/* ---------- Left (70%): Map + Selected Ride Card ---------- */}
           <div className="live__map-col">
