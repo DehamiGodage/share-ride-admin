@@ -174,6 +174,8 @@ const locationUpdateSchema = new Schema(
   { collection: 'location_updates' }
 );
 
+locationUpdateSchema.index({ rideId: 1, recordedAt: -1 });
+
 const Ride = mongoose.models.Ride || mongoose.model('Ride', rideSchema);
 const RideStop = mongoose.models.RideStop || mongoose.model('RideStop', rideStopSchema);
 const SegmentSeat = mongoose.models.SegmentSeat || mongoose.model('SegmentSeat', segmentSeatSchema);
