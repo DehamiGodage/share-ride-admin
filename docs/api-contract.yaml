@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Share-Ride Admin API
-  version: 0.2.0-draft
+  version: 0.3.0-draft
   description: |
     Contract between the admin web panel (frontend) and the Admin API (backend).
     Source: Admin Web Panel Page-by-Page Design Specification (pages P01 to P26).
@@ -9,12 +9,13 @@ info:
     endpoint must update this file in the same pull request and notify the frontend owner.
 
     ## Conventions (everyone follows these)
-    - Base URL: http://localhost:4000. Public routes: /health and /auth/*. Everything under /admin needs a token.
+    - Base URL: http://localhost:4000. Public routes: /health, /public/* and /auth/*. Everything under /admin needs a token.
     - Success, one record:  { "data": { ... } }
     - Success, list:        { "data": [ ... ], "meta": { "page": 1, "limit": 25, "total": 120, "updatedAt": "..." } }
     - Error (all failures): { "error": { "code": "FORBIDDEN", "message": "...", "details": [ ... ] } }
     - Error codes: VALIDATION_ERROR 400, UNAUTHENTICATED 401, FORBIDDEN 403, NOT_FOUND 404,
       CONFLICT 409 (record changed by someone else), LOCKED 423 (account locked), RATE_LIMITED 429, SERVER_ERROR 500, TWO_FACTOR_REQUIRED 403.
+    - Extra codes used by some endpoints (all use the normal Error shape): ALREADY_EXISTS 409, INVITE_PENDING 409, MIN_SUPER_ADMINS 409, INVITE_INVALID 410, DB_UNAVAILABLE 503, AUDIT_UNAVAILABLE 503. A 500 response also carries "errorId" (ERR-xxxxxxxx), which is the same ID printed in the server log.
     - Lists accept: page (from 1), limit (25, 50 or 100), sort (field:asc or field:desc), q (search text), plus filters named in each endpoint.
     - Admin authentication returns MongoDB IDs as strings; development bypass uses USR-0001. Other planned IDs have prefixes: USR-, DR-, APP-, VEH-, R- (ride), BK-, SOS-, RPT-, NTF-.
     - Times are ISO 8601 in UTC. The frontend shows them in Asia/Colombo. Money is a number in Rs. (whole rupees).
@@ -32,6 +33,7 @@ tags:
   - name: Auth
   - name: Account
   - name: Admins
+  - name: Public
   - name: Dashboard
   - name: Users
   - name: Driver applications
@@ -297,6 +299,26 @@ paths:
       x-permission: any signed-in admin
       responses:
         '200': { $ref: '#/components/responses/Object' }
+  /admin/account/2fa/confirm:
+    post:
+      tags: [Account]
+      summary: Finish 2-step setup with the six-digit code from the authenticator app
+      x-page: P25
+      x-permission: any signed-in admin
+      requestBody: { $ref: '#/components/requestBodies/AnyObject' }
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/account/2fa/backup-codes:
+    post:
+      tags: [Account]
+      summary: Make a new set of backup codes. The old set stops working. Codes are shown once.
+      x-page: P25
+      x-permission: any signed-in admin
+      requestBody: { $ref: '#/components/requestBodies/AnyObject' }
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+        default: { $ref: '#/components/responses/Error' }
   /admin/account/sessions:
     get:
       tags: [Account]
@@ -315,20 +337,35 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Ack' }
 
-  # ---------------- P24 Admin accounts ----------------
+  # ---------------- P24 Admin accounts (Super Admin only) ----------------
   /admin/admins:
     get:
       tags: [Admins]
-      summary: List admins (name, email, role, status, last sign-in, 2-step on/off)
+      summary: All admins (name, email, role, status, last sign-in, 2-step on or off)
       x-page: P24
       x-permission: admin_accounts:view
-      parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Q' }]
       responses:
         '200': { $ref: '#/components/responses/List' }
-  /admin/admins/invite:
+  /admin/admins/roles:
+    get:
+      tags: [Admins]
+      summary: The four built-in roles and their permission matrix (read-only)
+      x-page: P24
+      x-permission: admin_accounts:view
+      responses:
+        '200': { $ref: '#/components/responses/List' }
+  /admin/admins/invites:
+    get:
+      tags: [Admins]
+      summary: Invites that are not used or revoked yet
+      x-page: P24
+      x-permission: admin_accounts:view
+      responses:
+        '200': { $ref: '#/components/responses/List' }
     post:
       tags: [Admins]
-      summary: Invite an admin (email link valid 48 hours)
+      summary: Invite an admin by email (link valid 48 hours). The audit entry is written first.
+      description: In development and test the response also has "devLink", because the mail is only printed in the server console. It is never returned in production.
       x-page: P24
       x-permission: admin_accounts:full
       requestBody:
@@ -337,17 +374,43 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, role]
+              required: [email, name, role]
               properties:
                 email: { type: string, format: email }
+                name: { type: string, minLength: 2, maxLength: 80 }
                 role: { $ref: '#/components/schemas/Role' }
       responses:
         '201': { $ref: '#/components/responses/Object' }
+        '409':
+          description: ALREADY_EXISTS (an admin has this email) or INVITE_PENDING (an open invite exists)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /admin/admins/invites/{id}/resend:
+    post:
+      tags: [Admins]
+      summary: New link with a new 48 hours. If the email cannot be sent, the old link keeps working.
+      x-page: P24
+      x-permission: admin_accounts:full
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/admins/invites/{id}:
+    delete:
+      tags: [Admins]
+      summary: Revoke an unused invite
+      x-page: P24
+      x-permission: admin_accounts:full
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Ack' }
+        '404': { $ref: '#/components/responses/Error' }
   /admin/admins/{id}/role:
     patch:
       tags: [Admins]
-      summary: Change role (not your own, and at least two SuperAdmins must remain)
+      summary: Change role. Not your own, and at least two active Super Admins must remain (MIN_SUPER_ADMINS 409).
       x-page: P24
       x-permission: admin_accounts:full
       parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -367,13 +430,25 @@ paths:
   /admin/admins/{id}/deactivate:
     post:
       tags: [Admins]
-      summary: Deactivate an admin
+      summary: Deactivate an admin and end all their sessions (not yourself; keeps at least two Super Admins)
       x-page: P24
       x-permission: admin_accounts:full
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody: { $ref: '#/components/requestBodies/Reason' }
       responses:
-        '200': { $ref: '#/components/responses/Ack' }
+        '200': { $ref: '#/components/responses/Object' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/admins/{id}/reactivate:
+    post:
+      tags: [Admins]
+      summary: Reactivate a deactivated admin
+      x-page: P24
+      x-permission: admin_accounts:full
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { $ref: '#/components/requestBodies/Reason' }
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+        default: { $ref: '#/components/responses/Error' }
   /admin/admins/{id}/force-signout:
     post:
       tags: [Admins]
@@ -381,26 +456,112 @@ paths:
       x-page: P24
       x-permission: admin_accounts:full
       parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { $ref: '#/components/requestBodies/Reason' }
       responses:
         '200': { $ref: '#/components/responses/Ack' }
+        default: { $ref: '#/components/responses/Error' }
   /admin/admins/{id}/reset-2fa:
     post:
       tags: [Admins]
-      summary: Reset 2-step verification for an admin
+      summary: Switch 2-step off and email a link to set up a new authenticator. The admin cannot sign in until they do.
       x-page: P24
       x-permission: admin_accounts:full
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody: { $ref: '#/components/requestBodies/Reason' }
       responses:
-        '200': { $ref: '#/components/responses/Ack' }
-  /admin/roles:
-    get:
-      tags: [Admins]
-      summary: The four built-in roles and their permission matrix (read-only)
-      x-page: P24
-      x-permission: admin_accounts:view
-      responses:
         '200': { $ref: '#/components/responses/Object' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------- P24 Accept an emailed link (public, the token is the credential) ----------------
+  /auth/invite/{token}:
+    get:
+      tags: [Auth]
+      summary: What the link is for. kind is "invite" or "reset_2fa".
+      x-page: P24
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: Link details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      kind: { type: string, enum: [invite, reset_2fa] }
+                      email: { type: string }
+                      name: { type: string, nullable: true }
+                      role: { $ref: '#/components/schemas/Role' }
+        '410':
+          description: INVITE_INVALID. The same answer for a wrong, used, revoked or expired link.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /auth/invite/{token}/start:
+    post:
+      tags: [Auth]
+      summary: Step 1. For an invite, choose a password (12+ characters). For reset_2fa, confirm the current password. Returns the new authenticator secret and QR.
+      x-page: P24
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+      responses:
+        '200':
+          description: Authenticator setup data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      secret: { type: string }
+                      otpauthUrl: { type: string }
+                      qrDataUrl: { type: string }
+        '410': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/invite/{token}/complete:
+    post:
+      tags: [Auth]
+      summary: Step 2. Confirm the six-digit code. Creates the account (or re-enables 2-step) and returns 10 backup codes, shown once. Five wrong tries cancel the link.
+      x-page: P24
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, example: '123456' }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      backupCodes: { type: array, items: { type: string } }
+        '410': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
 
   # ---------------- P03 Dashboard and global search ----------------
   /admin/dashboard:
@@ -1466,9 +1627,9 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Object' }
   /admin/system/maintenance:
-    post:
+    patch:
       tags: [System]
-      summary: Turn maintenance mode on or off (SuperAdmin)
+      summary: Turn maintenance mode on or off (Super Admin). The audit entry is written first; if it fails, nothing changes.
       x-page: P23
       x-permission: system_health:full
       requestBody:
@@ -1480,20 +1641,70 @@ paths:
               required: [enabled, reason]
               properties:
                 enabled: { type: boolean }
-                message: { type: string }
-                expectedBackAt: { type: string, format: date-time }
-                reason: { type: string }
+                message: { type: string, maxLength: 200, description: Required when enabled is true }
+                returnAt: { type: string, format: date-time, description: Optional. Must be in the future. }
+                reason: { type: string, minLength: 5, maxLength: 300 }
       responses:
         '200': { $ref: '#/components/responses/Object' }
-  /admin/system/clear-cache:
+        '503': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/system/alerts/{id}/ack:
     post:
       tags: [System]
-      summary: Clear caches (SuperAdmin)
+      summary: Acknowledge an open system alert
       x-page: P23
       x-permission: system_health:full
-      requestBody: { $ref: '#/components/requestBodies/Reason' }
+      parameters: [{ $ref: '#/components/parameters/Id' }]
       responses:
         '200': { $ref: '#/components/responses/Ack' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  # ---------------- P26 System pages ----------------
+  /public/status:
+    get:
+      tags: [Public]
+      summary: Is maintenance mode on? Public, cached 10 seconds, three fields only.
+      x-page: P26
+      security: []
+      responses:
+        '200':
+          description: Maintenance state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      maintenance:
+                        type: object
+                        properties:
+                          enabled: { type: boolean }
+                          message: { type: string }
+                          returnAt: { type: string, format: date-time, nullable: true }
+  /admin/access-requests:
+    post:
+      tags: [System]
+      summary: '"Request access" button on the 403 page. Grants nothing; it writes one audit entry (access.request). Limit 5 per admin per 15 minutes.'
+      x-page: P26
+      x-permission: any signed-in admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, area]
+              properties:
+                path: { type: string, example: /audit }
+                area: { type: string, example: audit_log }
+                level: { type: string, enum: [view, suspend, send, full], default: view }
+                note: { type: string, maxLength: 300 }
+      responses:
+        '201': { $ref: '#/components/responses/Ack' }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
 
 components:
   securitySchemes:
@@ -1594,8 +1805,9 @@ components:
           properties:
             code:
               type: string
-              enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, LOCKED, RATE_LIMITED, SERVER_ERROR, TWO_FACTOR_REQUIRED]
+              enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, LOCKED, RATE_LIMITED, SERVER_ERROR, TWO_FACTOR_REQUIRED, ALREADY_EXISTS, INVITE_PENDING, MIN_SUPER_ADMINS, INVITE_INVALID, DB_UNAVAILABLE, AUDIT_UNAVAILABLE]
             message: { type: string }
+            errorId: { type: string, example: ERR-3FA9C21B, description: Only on 500 responses. The same ID is in the server log. }
             details:
               oneOf:
                 - type: array
