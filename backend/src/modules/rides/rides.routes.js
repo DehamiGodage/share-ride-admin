@@ -389,7 +389,7 @@ router.get('/summary', requirePermission('rides_bookings', 'view'), async (req, 
 
     const [inProgress, publishedToday, totalBookings, acceptedBookings, totalRides, cancelledRides] = await Promise.all([
       Ride.countDocuments({ status: 'in_progress' }),
-      Ride.countDocuments({ status: 'published', createdAt: { $gte: startOfToday } }),
+      Ride.countDocuments({ status: { $in: ['published', 'in_progress', 'completed', 'cancelled'] }, createdAt: { $gte: startOfToday, $lte: now } }),
       Booking.countDocuments({}),
       Booking.countDocuments({ status: { $in: ['accepted', 'picked_up', 'completed'] } }),
       Ride.countDocuments({}),
