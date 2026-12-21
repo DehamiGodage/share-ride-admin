@@ -66,6 +66,11 @@ export default function LiveMonitoringPage() {
   const [breakGlassTarget, setBreakGlassTarget] = useState(null);
   const [notifyTarget, setNotifyTarget] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const loading = snapshot.key !== requestKey && snapshot.rides.length === 0 && !snapshot.error;
   const { rides, counts, error, updatedAt } = snapshot;
@@ -153,7 +158,13 @@ export default function LiveMonitoringPage() {
   const visibleRides = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (countsOnly) return [];
-    return rides.filter((r) => {
+    return rides.map(r => {
+      if (!r.hasSos && r.breakGlassActive && Date.parse(r.breakGlassExpiresAt) <= clock) {
+        const round = n => Math.round(n * 100) / 100;
+        return { ...r, approximate: true, breakGlassActive: false, position: r.position ? { lat: round(r.position.lat), lng: round(r.position.lng) } : null };
+      }
+      return r;
+    }).filter((r) => {
       if (filter === 'sos' && !r.hasSos) return false;
       if (filter === 'delayed' && !r.delayed) return false;
       if (filter === 'instant_join' && !(r.modes || []).includes('instant_join')) return false;
@@ -161,7 +172,7 @@ export default function LiveMonitoringPage() {
       if (!q) return true;
       return `${r.rideId} ${r.from} ${r.to} ${r.driver?.name || ''}`.toLowerCase().includes(q);
     });
-  }, [rides, filter, search, countsOnly]);
+  }, [rides, filter, search, countsOnly, clock]);
 
   const selectedRide = useMemo(
     () => visibleRides.find((r) => r.rideId === selectedId) || visibleRides[0] || null,
@@ -192,11 +203,11 @@ export default function LiveMonitoringPage() {
     }
   }
 
-  function handleNotifyDriver(reason) {
+  function handleNotifyDriver() {
     const target = notifyTarget;
     setNotifyTarget(null);
     if (!target) return;
-    toast.success(`Alert sent to ${target.driver?.name || 'driver'} (${target.rideId}): ${reason}`);
+    toast.error('Operational driver alerts are unavailable until the notification service supports them.');
   }
 
   const liveMarkers = useMemo(

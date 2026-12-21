@@ -1,6 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
-import { requirePermission } from '../../core/permissions.js';
+import { requirePermission, can } from '../../core/permissions.js';
 import { httpError } from '../../core/httpError.js';
 import { auditLog } from '../../core/audit.js';
 import { auditCancellation, cancelBooking, cancellationTransaction } from './cancellation.js';
@@ -211,7 +211,7 @@ async function findRideByIdOrCode(id) {
   return ride;
 }
 
-async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
+async function buildRideDetail(ride, anonymised = false, now = Date.now(), canTrack = false) {
   const [stops, segs, bookings] = await Promise.all([
     RideStop.find({ rideId: ride._id }).sort({ order: 1 }).lean(),
     SegmentSeat.find({ rideId: ride._id }).sort({ order: 1 }).lean(),
@@ -320,7 +320,7 @@ async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
     bookings: safeBookings,
     pins,
     liveMarker:
-      ride.status === 'in_progress' && !anonymised && exactPos?.lat != null
+      ride.status === 'in_progress' && canTrack && !anonymised && exactPos?.lat != null && exactPos?.lng != null
         ? {
             id: ride.rideCode || String(ride._id),
             label: `${ride.rideCode} · ${ride.from} → ${ride.to}`,
@@ -419,7 +419,7 @@ router.get('/summary', requirePermission('rides_bookings', 'view'), async (req, 
 router.get('/:id', requirePermission('rides_bookings', 'view'), async (req, res, next) => {
   try {
     const ride = await findRideByIdOrCode(req.params.id);
-    const detail = await buildRideDetail(ride, req.access.scope === 'anonymised');
+    const detail = await buildRideDetail(ride, req.access.scope === 'anonymised', Date.now(), can(req.user.role, 'live_map', 'full'));
     res.json({ data: detail });
   } catch (err) {
     next(err);

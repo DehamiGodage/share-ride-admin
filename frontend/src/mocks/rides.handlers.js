@@ -34,7 +34,7 @@ function toRideListItem(r, analyst = false) {
   };
 }
 
-function toRideDetail(r, analyst = false) {
+function toRideDetail(r, analyst = false, canTrack = false) {
   const rideBookings = MOCK_BOOKINGS.filter((b) => b.rideId === r.id).map((b) => ({
     ...b,
     passenger: analyst ? { id: b.passenger.id, name: `Passenger ${b.passenger.id}` } : b.passenger,
@@ -45,6 +45,7 @@ function toRideDetail(r, analyst = false) {
 
   return {
     ...r,
+    tracking: { updatesCount: r.tracking.updatesCount, lastUpdateAt: r.tracking.lastUpdateAt, lastGapSeconds: r.tracking.lastGapSeconds, gapOver60s: r.tracking.lastGapSeconds > 60 },
     driver: analyst ? { ...r.driver, name: `Driver ${r.driver.id}` } : r.driver,
     bookings: rideBookings,
     pins: !analyst
@@ -54,7 +55,7 @@ function toRideDetail(r, analyst = false) {
         ])
       : [],
     liveMarker:
-      r.status === 'in_progress' && !analyst
+      r.status === 'in_progress' && canTrack && !analyst
         ? {
             id: r.id,
             label: `${r.id} · ${r.from} → ${r.to}`,
@@ -203,7 +204,7 @@ export const ridesHandlers = [
   http.get(`${API}/admin/rides/:id`, ({ params, request }) => {
     const ride = MOCK_RIDES.find((r) => r.id === params.id);
     if (!ride) return fail(404, 'NOT_FOUND', 'Ride not found');
-    return HttpResponse.json({ data: toRideDetail(ride, isAnalyst(request)) });
+    return HttpResponse.json({ data: toRideDetail(ride, isAnalyst(request), ['super_admin', 'safety'].includes(request.headers.get('x-dev-role') || 'super_admin')) });
   }),
 
   // POST /admin/rides/:id/cancel (P10, P11)
@@ -234,7 +235,7 @@ export const ridesHandlers = [
       }
     });
 
-    return HttpResponse.json({ data: toRideDetail(ride, isAnalyst(request)) });
+    return HttpResponse.json({ data: toRideDetail(ride, isAnalyst(request), ['super_admin', 'safety'].includes(request.headers.get('x-dev-role') || 'super_admin')) });
   }),
 
   // POST /admin/rides/:id/flag (P10, P11)
