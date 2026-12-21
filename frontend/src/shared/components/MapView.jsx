@@ -6,6 +6,7 @@ import './MapView.css';
 // Default center: Sri Lanka
 const DEFAULT_CENTER = [7.8731, 80.7718];
 const DEFAULT_ZOOM = 8;
+const validPosition = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -130,7 +131,7 @@ export default function MapView({
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const layerRef = useRef(null);
-  const lastFitRef = useRef(null);
+  const lastFitRef = useRef(Symbol());
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
 
   // Initialize Leaflet map once
@@ -160,6 +161,7 @@ export default function MapView({
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
+      lastFitRef.current = Symbol();
     };
   }, []);
 
@@ -174,19 +176,20 @@ export default function MapView({
 
     // 1. Route polylines
     for (const r of routes) {
-      if (!r.points || r.points.length < 2) continue;
-      L.polyline(r.points, {
+      const points = (r.points || []).filter(pt => Array.isArray(pt) && validPosition(pt[0], pt[1]));
+      if (points.length < 2) continue;
+      L.polyline(points, {
         color: r.color || '#5b4bdb',
         weight: r.weight || 4,
         opacity: 0.85,
         dashArray: r.dashed ? '6 6' : undefined,
       }).addTo(layer);
-      r.points.forEach((pt) => allCoords.push(pt));
+      points.forEach((pt) => allCoords.push(pt));
     }
 
     // 2. Planned stops
     stops.forEach((s, i) => {
-      if (typeof s.lat !== 'number' || typeof s.lng !== 'number') return;
+      if (!validPosition(s.lat, s.lng)) return;
       allCoords.push([s.lat, s.lng]);
       const m = L.marker([s.lat, s.lng], { icon: makeStopIcon(s, i) }).addTo(layer);
       const durationText = s.durationMin ? ` · ${s.durationMin} min stop` : '';
@@ -195,7 +198,7 @@ export default function MapView({
 
     // 3. Pickup / drop-off / SOS pins
     for (const p of pins) {
-      if (typeof p.lat !== 'number' || typeof p.lng !== 'number') continue;
+      if (!validPosition(p.lat, p.lng)) continue;
       allCoords.push([p.lat, p.lng]);
       const m = L.marker([p.lat, p.lng], { icon: makePinIcon(p) }).addTo(layer);
       m.bindPopup(
@@ -205,7 +208,7 @@ export default function MapView({
 
     // 4. Live vehicle markers (with optional clustering and ~1 km privacy radius)
     const grouped = clusterMarkers(
-      liveMarkers.filter((m) => typeof m.lat === 'number' && typeof m.lng === 'number'),
+      liveMarkers.filter((m) => validPosition(m.lat, m.lng)),
       zoom,
       cluster
     );
@@ -239,7 +242,7 @@ export default function MapView({
         if (onSelectMarker) {
           marker.on('click', () => onSelectMarker(vm));
         }
-        marker.bindTooltip(`${vm.label || vm.id}${vm.approximate ? ' (approx. ~1 km)' : ''}`);
+        marker.bindTooltip(`${escapeHtml(vm.label || vm.id)}${vm.approximate ? ' (approx. ~1 km)' : ''}`);
       }
     }
 
