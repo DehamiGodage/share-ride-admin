@@ -10,6 +10,7 @@ import { attachLiveWebSocket } from './modules/live/live.ws.js';
 import { registerLiveServer } from './modules/system/system.routes.js';
 import { requestMetrics } from './modules/system/system.metrics.js';
 import { randomBytes } from 'node:crypto';
+import { startCancellationNotifications } from './modules/rides/notification.worker.js';
 import publicRoutes from './modules/system/public.routes.js';
 import inviteRoutes from './modules/admins/invite.public.routes.js';
 
@@ -65,10 +66,11 @@ export default app;
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = process.env.PORT || 4000;
   connectDB()
-    .then(() => {
+    .then((connected) => {
       const server = app.listen(port, () => console.log(`Backend running on port ${port}`));
       const wss = attachLiveWebSocket(server);
       if (wss) registerLiveServer(wss);
+      if (connected) server.on('close', startCancellationNotifications());
     })
     .catch((err) => {
       console.error('[db] Connection failed:', err.message);
