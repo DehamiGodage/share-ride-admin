@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import { Booking, Ride, SegmentSeat } from '../src/modules/rides/rides.model.js';
+import { bookingExpiry } from '../src/modules/rides/bookingExpiry.js';
 import { buildBookingFilter, toBookingListItem } from '../src/modules/rides/bookings.routes.js';
 
 const sampleBooking = {
@@ -55,6 +56,12 @@ describe('Bookings helpers', () => {
     const item = toBookingListItem(sampleBooking, true);
     expect(item.passenger.name).toBe('Passenger USR-2001');
     expect(item.driver.name).toBe('Driver USR-1001');
+  });
+
+  it('limits Instant Join requests to two minutes even for older records', () => {
+    const requestedAt = new Date('2026-11-20T06:50:00Z');
+    expect(bookingExpiry({ mode: 'instant_join', requestedAt, expiresAt: null })).toEqual(new Date('2026-11-20T06:52:00Z'));
+    expect(bookingExpiry({ mode: 'instant_join', requestedAt, expiresAt: new Date('2026-11-20T07:00:00Z') })).toEqual(new Date('2026-11-20T06:52:00Z'));
   });
 
   it('builds expiringWithinMinutes filter', () => {

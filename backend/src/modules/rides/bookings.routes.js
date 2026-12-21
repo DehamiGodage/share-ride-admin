@@ -4,6 +4,7 @@ import { requirePermission } from '../../core/permissions.js';
 import { httpError } from '../../core/httpError.js';
 import { auditCancellation, cancelBooking, cancellationTransaction } from './cancellation.js';
 import { Booking } from './rides.model.js';
+import { bookingExpiry, expiringBookingFilter } from './bookingExpiry.js';
 import { parseDate, parsePaging, readReason } from './rides.routes.js';
 
 const router = express.Router();
@@ -72,11 +73,7 @@ export function buildBookingFilter(query, { includeTab = true, anonymised = fals
     if (!Number.isFinite(mins) || mins < 1) {
       throw httpError(400, 'VALIDATION_ERROR', 'expiringWithinMinutes must be a positive number');
     }
-    const now = new Date();
-    parts.push({
-      status: 'requested',
-      expiresAt: { $gt: now, $lte: new Date(now.getTime() + mins * 60 * 1000) },
-    });
+    parts.push(expiringBookingFilter(new Date(), mins));
   }
 
   const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
@@ -124,7 +121,7 @@ export function toBookingListItem(b, anonymised = false) {
     mode: b.mode,
     status: b.status,
     requestedAt: b.requestedAt,
-    expiresAt: b.expiresAt,
+    expiresAt: bookingExpiry(b),
     driverResponseSeconds: b.driverResponseSeconds,
     cancelledBy: b.cancelledBy,
   };

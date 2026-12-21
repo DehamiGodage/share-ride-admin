@@ -4,6 +4,7 @@ import { requirePermission, can } from '../../core/permissions.js';
 import { httpError } from '../../core/httpError.js';
 import { auditLog } from '../../core/audit.js';
 import { auditCancellation, cancelBooking, cancellationTransaction } from './cancellation.js';
+import { bookingExpiry } from './bookingExpiry.js';
 import { Booking, Ride, RideStop, SegmentSeat } from './rides.model.js';
 
 const router = express.Router();
@@ -186,7 +187,7 @@ export function computeIntegrityIssues(ride, segmentSeats, bookings, now = Date.
       message: 'One or more segments have more booked seats than vehicle capacity (NFR-03).',
     });
   }
-  if (bookings.some((b) => b.status === 'requested' && b.expiresAt && new Date(b.expiresAt).getTime() <= now)) {
+  if (bookings.some(b => { const expiry = bookingExpiry(b); return b.status === 'requested' && expiry && new Date(expiry).getTime() <= now; })) {
     issues.push({
       code: 'EXPIRED_REQUEST_STALE',
       severity: 'medium',
@@ -241,7 +242,7 @@ async function buildRideDetail(ride, anonymised = false, now = Date.now(), canTr
     mode: b.mode,
     status: b.status,
     requestedAt: b.requestedAt,
-    expiresAt: b.expiresAt,
+    expiresAt: bookingExpiry(b),
   }));
 
   const pins = anonymised
