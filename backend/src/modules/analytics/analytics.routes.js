@@ -4,6 +4,7 @@ import { httpError } from '../../core/httpError.js';
 import { User } from '../users/users.model.js';
 import { Booking, Ride } from '../rides/rides.model.js';
 import { parseDate } from '../rides/rides.routes.js';
+import { reportCsv, reportPdf } from './reportExport.js';
 
 const router = express.Router();
 
@@ -17,79 +18,93 @@ export function suppressSmallGroup(count) {
   return count;
 }
 
+const COLOMBO_OFFSET = 330 * 60 * 1000;
+const MAX_DAYS = 366;
+const dateKey = date => new Date(new Date(date).getTime() + COLOMBO_OFFSET).toISOString().slice(0, 10);
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const mean = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+const percent = (count, total) => total ? `${(count / total * 100).toFixed(1)}%` : '0%';
+const hidden = count => count > 0 && count < 5;
+const safeCount = count => suppressSmallGroup(count) ?? '<5';
+const safeRate = (count, total) => hidden(count) || hidden(total - count) || hidden(total) ? '<5' : percent(count, total);
+const safeValue = (value, count) => hidden(count) ? '<5' : value;
+
 function dayLabels(fromDate, toDate) {
   const labels = [];
-  const cursor = new Date(fromDate.getTime());
-  while (cursor <= toDate && labels.length < 31) {
-    labels.push(cursor.toISOString().slice(5, 10));
-    cursor.setTime(cursor.getTime() + DAY);
-  }
-  return labels.length ? labels : [new Date().toISOString().slice(5, 10)];
+  for (let time = fromDate.getTime(); time <= toDate.getTime(); time += DAY) labels.push(dateKey(time));
+  return labels;
 }
 
 function parseWindow(query) {
-  const now = Date.now();
-  const from = parseDate(query.from, 'from') || new Date(now - 7 * DAY);
-  const toRaw = parseDate(query.to, 'to');
-  const to = toRaw ? new Date(toRaw.getTime() + DAY - 1) : new Date(now);
-  if (from > to) {
-    throw httpError(400, 'VALIDATION_ERROR', 'from must be on or before to');
-  }
+  const today = parseDate(dateKey(Date.now()), 'today');
+  const from = parseDate(query.from, 'from') || new Date(today.getTime() - 6 * DAY);
+  const toDay = parseDate(query.to, 'to') || today;
+  const to = new Date(toDay.getTime() + DAY - 1);
+  if (from > to) throw httpError(400, 'VALIDATION_ERROR', 'from must be on or before to');
+  if (to - from >= MAX_DAYS * DAY) throw httpError(400, 'VALIDATION_ERROR', 'Date range cannot exceed 366 days');
   return {
-    from,
-    to,
-    compare: query.compare === 'true',
-    route: typeof query.route === 'string' ? query.route.trim() : '',
-    city: typeof query.city === 'string' ? query.city.trim() : '',
+    from, to, compare: query.compare === 'true',
+    route: typeof query.route === 'string' ? query.route.trim().slice(0, 100) : '',
+    city: typeof query.city === 'string' ? query.city.trim().slice(0, 80) : '',
   };
 }
 
 function rideFilterFromWindow({ from, to, route, city }) {
-  const f = { departureAt: { $gte: from, $lte: to } };
+  const parts = [{ departureAt: { $gte: from, $lte: to } }];
   if (route) {
-    const [a, b] = route.split('-').map((x) => x.trim());
-    if (a && b) {
-      f.$or = [
-        { from: new RegExp(a, 'i'), to: new RegExp(b, 'i') },
-        { from: new RegExp(b, 'i'), to: new RegExp(a, 'i') },
-      ];
-    }
-  } else if (city) {
-    const rx = new RegExp(city, 'i');
-    f.$or = [{ from: rx }, { to: rx }];
+    const [a, b] = route.split('-').map(x => x.trim());
+    if (!a || !b) throw httpError(400, 'VALIDATION_ERROR', 'route must contain origin and destination');
+    const origin = new RegExp(`^${escapeRegex(a)}$`, 'i');
+    const destination = new RegExp(`^${escapeRegex(b)}$`, 'i');
+    parts.push({ $or: [{ from: origin, to: destination }, { from: destination, to: origin }] });
   }
-  return f;
+  if (city) {
+    const rx = new RegExp(`^${escapeRegex(city)}$`, 'i');
+    parts.push({ $or: [{ from: rx }, { to: rx }] });
+  }
+  return parts.length === 1 ? parts[0] : { $and: parts };
 }
 
-export async function buildAnalyticsTab(tab, opts) {
+function distribution(items, labelFor) {
+  const counts = new Map();
+  for (const item of items) {
+    const label = labelFor(item);
+    if (label != null && label !== '') counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  return [...counts].filter(([, value]) => value >= 5).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+}
+
+async function buildCurrentTab(tab, opts) {
   const { from, to } = opts;
   const labels = dayLabels(from, to);
   const rideQuery = rideFilterFromWindow(opts);
   const bookingQuery = { requestedAt: { $gte: from, $lte: to } };
 
-  const [users, rides, bookings] = await Promise.all([
-    User.find({ createdAt: { $gte: from, $lte: to } }).select('createdAt emailVerified role').lean(),
-    Ride.find(rideQuery).lean(),
+  const rides = await Ride.find(rideQuery).lean();
+  if (opts.route || opts.city) bookingQuery.rideId = { $in: rides.map(r => r._id) };
+  const [users, bookings] = await Promise.all([
+    tab === 'growth' ? User.find({ createdAt: { $gte: from, $lte: to } }).select('createdAt emailVerified role').lean() : [],
     Booking.find(bookingQuery).lean(),
   ]);
 
   const bucketCounts = (items, dateField) => {
     const map = Object.fromEntries(labels.map((l) => [l, 0]));
     for (const item of items) {
-      const d = item[dateField] ? new Date(item[dateField]).toISOString().slice(5, 10) : null;
+      const d = item[dateField] ? dateKey(item[dateField]) : null;
       if (d && Object.hasOwn(map, d)) map[d] += 1;
     }
-    return labels.map((l) => map[l]);
+    return labels.map((l) => suppressSmallGroup(map[l]));
   };
 
   switch (tab) {
     case 'growth': {
+      if (opts.route || opts.city) return { kpis: [{ label: 'Growth data', value: 'Unavailable for route/city filters' }] };
       const totalReg = users.length;
       const emailVerified = users.filter((u) => u.emailVerified).length;
       const drivers = users.filter((u) => u.role === 'driver').length;
       return {
         kpis: [
-          { label: 'New sign-ups', value: totalReg },
+          { label: 'New sign-ups', value: safeCount(totalReg) },
           { label: 'Email verified', value: suppressSmallGroup(emailVerified) ?? '<5' },
           { label: 'New driver accounts', value: suppressSmallGroup(drivers) ?? '<5' },
         ],
@@ -98,15 +113,11 @@ export async function buildAnalyticsTab(tab, opts) {
           series: [{ name: 'Sign-ups', type: 'bar', data: bucketCounts(users, 'createdAt') }],
         },
         verificationFunnel: [
-          { label: 'Registered', value: totalReg },
-          { label: 'Mobile OTP verified', value: totalReg },
-          { label: 'Email verified', value: emailVerified },
+          { label: 'Registered', value: suppressSmallGroup(totalReg) },
+          { label: 'Email verified', value: suppressSmallGroup(emailVerified) },
         ],
-        driverFunnel: [
-          { label: 'Submitted', value: drivers },
-          { label: 'Under review', value: drivers },
-          { label: 'Approved', value: drivers },
-        ],
+        driverFunnel: [],
+        unavailable: ['Driver application and mobile OTP verification history is unavailable.'],
       };
     }
 
@@ -120,10 +131,10 @@ export async function buildAnalyticsTab(tab, opts) {
       const oneOff = rides.length - seriesCount;
       return {
         kpis: [
-          { label: 'Rides published', value: rides.length },
-          { label: 'Seats offered', value: seatsOffered },
-          { label: 'Avg price / seat', value: `Rs. ${avgPrice.toLocaleString('en-US')}` },
-          { label: 'Routes covered', value: routesCovered },
+          { label: 'Rides published', value: safeCount(rides.length) },
+          { label: 'Seats offered', value: safeValue(seatsOffered, rides.length) },
+          { label: 'Avg price / seat', value: safeValue(`Rs. ${avgPrice.toLocaleString('en-US')}`, rides.length) },
+          { label: 'Routes covered', value: safeValue(routesCovered, rides.length) },
         ],
         ridesPerDay: {
           labels,
@@ -139,8 +150,8 @@ export async function buildAnalyticsTab(tab, opts) {
     case 'demand': {
       const accepted = bookings.filter((b) => ['accepted', 'picked_up', 'completed'].includes(b.status)).length;
       const instantJoin = bookings.filter((b) => b.mode === 'instant_join').length;
-      const accRate = bookings.length ? `${((accepted / bookings.length) * 100).toFixed(1)}%` : '0%';
-      const ijShare = bookings.length ? `${((instantJoin / bookings.length) * 100).toFixed(1)}%` : '0%';
+      const accRate = safeRate(accepted, bookings.length);
+      const ijShare = safeRate(instantJoin, bookings.length);
       const responseBuckets = [
         { label: '< 2 min', value: bookings.filter((b) => b.driverResponseSeconds != null && b.driverResponseSeconds < 120).length },
         { label: '2 – 15 min', value: bookings.filter((b) => b.driverResponseSeconds >= 120 && b.driverResponseSeconds < 900).length },
@@ -149,7 +160,7 @@ export async function buildAnalyticsTab(tab, opts) {
 
       return {
         kpis: [
-          { label: 'Booking requests', value: bookings.length },
+          { label: 'Booking requests', value: safeCount(bookings.length) },
           { label: 'Acceptance rate', value: accRate },
           { label: 'Instant Join share', value: ijShare },
         ],
@@ -159,6 +170,7 @@ export async function buildAnalyticsTab(tab, opts) {
         },
         responseTimeDist: responseBuckets,
         unmetDemand: [],
+        unavailable: ['Search and unmet demand telemetry is not available from the ride service.'],
       };
     }
 
@@ -175,14 +187,14 @@ export async function buildAnalyticsTab(tab, opts) {
 
       return {
         kpis: [
-          { label: 'Avg seat fill rate', value: fillRate },
-          { label: 'Cancellation rate', value: bookings.length ? `${((cancelled.length / bookings.length) * 100).toFixed(1)}%` : '0%' },
-          { label: 'No-show rate', value: bookings.length ? `${((noShow / bookings.length) * 100).toFixed(1)}%` : '0%' },
-          { label: 'Request expiry rate', value: bookings.length ? `${((expired / bookings.length) * 100).toFixed(1)}%` : '0%' },
+          { label: 'Avg seat fill rate', value: safeValue(fillRate, rides.length) },
+          { label: 'Cancellation rate', value: safeRate(cancelled.length, bookings.length) },
+          { label: 'No-show rate', value: safeRate(noShow, bookings.length) },
+          { label: 'Request expiry rate', value: safeRate(expired, bookings.length) },
         ],
-        fillHeat: { rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], cols: ['06h', '12h', '18h'], values: Array.from({ length: 7 }, () => [null, null, null]) },
+        fillHeat: makeFillHeat(rides),
         cancellationsByWho: byParty,
-        cancellationReasons: [],
+        cancellationReasons: distribution(cancelled, b => b.cancelledBy === 'admin' ? 'Admin cancellation' : b.cancelledBy ? `${b.cancelledBy} cancellation` : 'Unknown'),
       };
     }
 
@@ -191,11 +203,12 @@ export async function buildAnalyticsTab(tab, opts) {
       const reportsCount = rides.reduce((s, r) => s + (r.linkedReports?.length || 0), 0);
       return {
         kpis: [
-          { label: 'Reports / 1,000 rides', value: rides.length ? ((reportsCount / rides.length) * 1000).toFixed(1) : '0' },
+          { label: 'Reports / 1,000 rides', value: hidden(reportsCount) || hidden(rides.length) ? '<5' : rides.length ? ((reportsCount / rides.length) * 1000).toFixed(1) : '0' },
           { label: 'SOS alerts', value: suppressSmallGroup(sosCount) ?? '<5 (hidden)' },
         ],
-        ratingDistribution: [],
-        sosResponseTrend: { labels, series: [{ name: 'SOS alerts', type: 'line', data: labels.map(() => 0) }] },
+        ratingDistribution: distribution(rides.flatMap(r => r.linkedRatings || []), rating => Number.isFinite(rating.score) ? String(rating.score) : null),
+        sosResponseTrend: { labels, series: [] },
+        unavailable: ['SOS acknowledgement timestamps are unavailable.'],
       };
     }
 
@@ -216,12 +229,12 @@ export async function buildAnalyticsTab(tab, opts) {
         .map((x) => ({
           route: x.route,
           rides: x.rides,
-          bookings: x.bookings,
+          bookings: suppressSmallGroup(x.bookings),
           avgFare: `Rs. ${Math.round(x.fareSum / x.rides).toLocaleString('en-US')}`,
           fillRate: x.seatsTotal ? `${Math.round((x.seatsBooked / x.seatsTotal) * 100)}%` : '0%',
         }));
       return {
-        originDestHeat: { rows: [], cols: [], values: [] },
+        originDestHeat: makeOriginDestHeat(rides),
         routesTable,
       };
     }
@@ -239,16 +252,16 @@ export async function buildAnalyticsTab(tab, opts) {
         kpis: [
           {
             label: 'Estimated cost-shared volume (Estimate)',
-            value: `Rs. ${estVolume.toLocaleString('en-US')}`,
+            value: safeValue(`Rs. ${estVolume.toLocaleString('en-US')}`, completed.length),
             hint: 'Cash in Phase 1 — sum of completed booking fares',
           },
           { label: 'Completed bookings', value: suppressSmallGroup(completed.length) ?? '<5' },
         ],
         fareDistribution: {
           labels: buckets.map((b) => b.label),
-          series: [{ name: 'Completed bookings', type: 'bar', data: buckets.map((b) => suppressSmallGroup(b.count) ?? 0) }],
+          series: [{ name: 'Completed bookings', type: 'bar', data: buckets.map((b) => suppressSmallGroup(b.count)) }],
         },
-        recommendedVsSet: { labels, series: [] },
+        recommendedVsSet: { labels, series: ['Recommended midpoint', 'Driver-set fare'].map((name, i) => ({ name, type: 'line', data: labels.map(label => { const daily = rides.filter(r => dateKey(r.departureAt) === label && r.recommendedRange?.max > 0); return daily.length >= 5 ? Math.round(mean(daily.map(r => i ? r.pricePerSeat : (r.recommendedRange.min + r.recommendedRange.max) / 2))) : null; }) })) },
       };
     }
 
@@ -257,15 +270,85 @@ export async function buildAnalyticsTab(tab, opts) {
   }
 }
 
+function makeFillHeat(rides) {
+  const rows = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const cols = ['00-06h', '06-12h', '12-18h', '18-24h'];
+  const groups = rows.map(() => cols.map(() => []));
+  for (const ride of rides) {
+    const date = new Date(new Date(ride.departureAt).getTime() + COLOMBO_OFFSET);
+    groups[(date.getUTCDay() + 6) % 7]?.[Math.floor(date.getUTCHours() / 6)]?.push(ride);
+  }
+  return { rows, cols, values: groups.map(row => row.map(group => {
+    if (group.length < 5) return null;
+    const seats = group.reduce((sum, r) => sum + (r.seatsTotal || 0), 0);
+    return seats ? Math.round(group.reduce((sum, r) => sum + (r.seatsBooked || 0), 0) / seats * 100) : null;
+  })) };
+}
+
+function makeOriginDestHeat(rides) {
+  const rows = distribution(rides, r => r.from).map(item => item.label).sort();
+  const cols = distribution(rides, r => r.to).map(item => item.label).sort();
+  return { rows, cols, values: rows.map(from => cols.map(to => suppressSmallGroup(rides.filter(r => r.from === from && r.to === to).length))) };
+}
+
+export async function buildAnalyticsTab(tab, opts) {
+  const current = await buildCurrentTab(tab, opts);
+  if (!opts.compare) return current;
+  const duration = opts.to.getTime() - opts.from.getTime() + 1;
+  const previous = await buildCurrentTab(tab, { ...opts, compare: false, from: new Date(opts.from.getTime() - duration), to: new Date(opts.from.getTime() - 1) });
+  for (const [key, value] of Object.entries(current)) {
+    if (Array.isArray(value?.series) && previous[key]?.series) {
+      value.series = [...value.series, ...previous[key].series.map(series => ({ ...series, name: `${series.name} (previous)`, type: 'line', dashed: true }))];
+    }
+  }
+  current.kpis = (current.kpis || []).map(kpi => {
+    const prior = previous.kpis?.find(item => item.label === kpi.label)?.value;
+    return typeof kpi.value === 'number' && typeof prior === 'number' && prior > 0 ? { ...kpi, change: Number(((kpi.value - prior) / prior * 100).toFixed(1)) } : kpi;
+  });
+  return current;
+}
+
+const REFRESH_MS = 15 * 60 * 1000;
+let scheduledSnapshot = null;
+
+export function startAnalyticsRefresh() {
+  let refreshing = false;
+  async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const opts = parseWindow({});
+      const entries = await Promise.all(VALID_TABS.map(async tab => [tab, await buildAnalyticsTab(tab, opts)]));
+      scheduledSnapshot = { key: `${dateKey(opts.from)}:${dateKey(opts.to)}`, updatedAt: new Date().toISOString(), tabs: Object.fromEntries(entries) };
+    } catch (error) {
+      console.warn('[analytics] Refresh failed:', error.message);
+    } finally {
+      refreshing = false;
+    }
+  }
+  const timer = setInterval(refresh, REFRESH_MS);
+  timer.unref();
+  void refresh();
+  return () => clearInterval(timer);
+}
+
+async function loadAnalyticsTab(tab, opts) {
+  const key = `${dateKey(opts.from)}:${dateKey(opts.to)}`;
+  if (!opts.route && !opts.city && !opts.compare && scheduledSnapshot?.key === key && Date.now() - Date.parse(scheduledSnapshot.updatedAt) <= REFRESH_MS) {
+    return scheduledSnapshot.tabs[tab];
+  }
+  return buildAnalyticsTab(tab, opts);
+}
+
 // GET /admin/analytics/overview (P03 + P21)
 router.get('/overview', requirePermission('analytics', 'view'), async (req, res, next) => {
   try {
     const opts = parseWindow(req.query);
     const [growth, supply, demand, marketplace] = await Promise.all([
-      buildAnalyticsTab('growth', opts),
-      buildAnalyticsTab('supply', opts),
-      buildAnalyticsTab('demand', opts),
-      buildAnalyticsTab('marketplace', opts),
+      loadAnalyticsTab('growth', opts),
+      loadAnalyticsTab('supply', opts),
+      loadAnalyticsTab('demand', opts),
+      loadAnalyticsTab('marketplace', opts),
     ]);
     res.json({
       data: { growth, supply, demand, marketplace, updatedAt: new Date().toISOString() },
@@ -283,14 +366,18 @@ router.get('/:tab', requirePermission('analytics', 'view'), async (req, res, nex
       throw httpError(400, 'VALIDATION_ERROR', `tab must be one of ${VALID_TABS.join(', ')}`);
     }
     const opts = parseWindow(req.query);
-    const data = await buildAnalyticsTab(tab, opts);
+    const data = await loadAnalyticsTab(tab, opts);
 
     if (req.query.format === 'csv') {
-      const rows = (data.kpis || []).map((k) => `"${String(k.label).replace(/"/g, '""')}","${String(k.value).replace(/"/g, '""')}"`);
-      res.set('Content-Type', 'text/csv; charset=utf-8');
-      res.set('Content-Disposition', `attachment; filename="analytics-${tab}.csv"`);
-      return res.send(`Metric,Value\n${rows.join('\n')}`);
+      res.type('text/csv').attachment(`analytics-${tab}.csv`);
+      return res.send(reportCsv(data));
     }
+    if (req.query.format === 'pdf') {
+      const pdf = await reportPdf(data, tab, opts);
+      res.type('application/pdf').attachment(`analytics-${tab}.pdf`);
+      return res.send(pdf);
+    }
+    if (req.query.format && req.query.format !== 'json') throw httpError(400, 'VALIDATION_ERROR', 'Unknown export format');
 
     return res.json({ data });
   } catch (err) {

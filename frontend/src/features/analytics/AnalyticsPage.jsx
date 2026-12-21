@@ -13,6 +13,7 @@ import {
   ChartCard, DonutChart, ErrorState, FunnelChart, HeatGrid, HorizontalBarChart, KpiCard, LineBarChart, LoadingSkeleton, Tabs, useToast,
 } from '../../shared/components';
 import { api } from '../../shared/api/client.js';
+import { useAuth } from '../../app/AuthContext.jsx';
 import './analytics.css';
 
 const TABS = [
@@ -27,16 +28,17 @@ const TABS = [
 
 const SAVED_KEY = 'sr_analytics_saved_reports';
 
-function loadSavedReports() {
+function loadSavedReports(key) {
   try {
-    return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
+    const reports = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(reports) ? reports : [];
   } catch {
     return [];
   }
 }
 
 function isoDaysAgo(days) {
-  return new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+  return new Date(Date.now() - days * 86400000 + 330 * 60000).toISOString().slice(0, 10);
 }
 
 function seriesToRows(labels = [], series = []) {
@@ -54,6 +56,12 @@ function seriesColumns(series = []) {
 }
 
 export default function AnalyticsPage() {
+  const { user, role } = useAuth();
+  const key = `${SAVED_KEY}:${user?.id || 'unknown'}:${role}`;
+  return <AnalyticsContent key={key} storageKey={key} />;
+}
+
+function AnalyticsContent({ storageKey }) {
   const toast = useToast();
   const [tab, setTab] = useState('growth');
   const [range, setRange] = useState('7d');
@@ -62,11 +70,11 @@ export default function AnalyticsPage() {
   const [compare, setCompare] = useState(false);
   const [routeFilter, setRouteFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('');
-  const [savedReports, setSavedReports] = useState(loadSavedReports);
+  const [savedReports, setSavedReports] = useState(() => loadSavedReports(storageKey));
   const [attempt, setAttempt] = useState(0);
 
   const queryParams = {
-    from: range === 'custom' ? from : isoDaysAgo(range === '90d' ? 90 : range === '30d' ? 30 : 7),
+    from: range === 'custom' ? from : isoDaysAgo(range === '90d' ? 89 : range === '30d' ? 29 : 6),
     to: range === 'custom' ? to : isoDaysAgo(0),
     compare: compare ? 'true' : undefined,
     route: routeFilter || undefined,
@@ -99,11 +107,12 @@ export default function AnalyticsPage() {
       { id: Date.now(), label, tab, range, from, to, compare, routeFilter, cityFilter },
       ...savedReports.slice(0, 5),
     ];
-    setSavedReports(next);
     try {
-      localStorage.setItem(SAVED_KEY, JSON.stringify(next));
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      setSavedReports(next);
     } catch {
-      // ignore storage quota
+      toast.error('Could not save report.');
+      return;
     }
     toast.success(`Saved report "${label}".`);
   }
@@ -118,17 +127,23 @@ export default function AnalyticsPage() {
     setCityFilter(r.cityFilter || '');
   }
 
-  function exportTabCsv() {
-    const d = state.data;
-    if (!d) return;
-    const rows = (d.kpis || []).map((k) => `${k.label},"${k.value}"`);
-    const blob = new Blob([`Metric,Value\n${rows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `analytics-${tab}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function exportReport(format) {
+    if (loading || !state.data) return;
+    try {
+      if (format === 'pdf' && import.meta.env.VITE_USE_MOCKS === 'true') {
+        window.print();
+        return;
+      }
+      const blob = await api.get(`/admin/analytics/${tab}`, { ...queryParams, format }, { responseType: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `analytics-${tab}.${format}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast.error(error.message || 'Could not export report.');
+    }
   }
 
   const d = state.data || {};
@@ -147,10 +162,10 @@ export default function AnalyticsPage() {
           <button type="button" className="btn" onClick={saveCurrentReport}>
             <BookmarkPlus size={15} aria-hidden="true" /> Save report
           </button>
-          <button type="button" className="btn" onClick={exportTabCsv} disabled={!state.data}>
+          <button type="button" className="btn" onClick={() => exportReport('csv')} disabled={loading || !state.data}>
             <Download size={15} aria-hidden="true" /> Export CSV
           </button>
-          <button type="button" className="btn btn--primary" onClick={() => window.print()}>
+          <button type="button" className="btn btn--primary" onClick={() => exportReport('pdf')} disabled={loading || !state.data}>
             <Printer size={15} aria-hidden="true" /> Export PDF
           </button>
         </div>
@@ -229,6 +244,7 @@ export default function AnalyticsPage() {
 
       {!loading && !state.error && (
         <>
+          {(d.unavailable || []).map(message => <p key={message} className="an__banner" role="note">{message}</p>)}
           {(d.kpis || []).length > 0 && (
             <div className="kpi-grid">
               {d.kpis.map((k) => (

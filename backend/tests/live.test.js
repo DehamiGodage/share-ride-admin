@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
-import { Ride, RideStop } from '../src/modules/rides/rides.model.js';
+import { Ride, RideStop, LocationUpdate } from '../src/modules/rides/rides.model.js';
 import { BreakGlassGrant, roundApprox } from '../src/modules/live/live.routes.js';
 
 const activeRides = [
@@ -65,6 +65,7 @@ function mockLiveQueries(grants = []) {
 beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('DEV_BYPASS_AUTH', 'true');
+  vi.spyOn(LocationUpdate, 'aggregate').mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -91,13 +92,29 @@ describe('GET /admin/live/rides', () => {
     });
   });
 
+  it('uses the newest recorded location for live tracking', async () => {
+    mockLiveQueries();
+    vi.spyOn(LocationUpdate, 'aggregate').mockResolvedValue([{ _id: activeRides[0]._id, lat: 6.4321, lng: 80.4321, recordedAt: new Date() }]);
+    const result = await request(app).get('/admin/live/rides');
+    expect(result.body.data.find(ride => ride.rideId === 'R-5501').position).toEqual({ lat: 6.43, lng: 80.43 });
+  });
+
   it('restricts Operations role to counts-only (no coordinates)', async () => {
     mockLiveQueries();
     const res = await request(app).get('/admin/live/rides').set('x-dev-role', 'operations');
     expect(res.status).toBe(200);
     expect(res.body.meta.countsOnly).toBe(true);
-    expect(res.body.data[0].position).toBeNull();
-    expect(res.body.data[0].driver.name).toBe('Driver USR-1004');
+    expect(res.body.data).toEqual([]);
+    expect(res.body.meta.counts.all).toBe(2);
+  });
+
+  it('keeps reported rides approximate without SOS or a current grant', async () => {
+    mockLiveQueries();
+    const reported = { ...activeRides[0], linkedReports: [{ status: 'open' }] };
+    vi.spyOn(Ride, 'find').mockReturnValue({ lean: vi.fn().mockResolvedValue([reported]) });
+    const result = await request(app).get('/admin/live/rides');
+    expect(result.body.data[0].approximate).toBe(true);
+    expect(result.body.data[0].position).not.toEqual(reported.tracking.exactPosition);
   });
 
   it('unlocks exact coordinates when a break-glass grant is active', async () => {

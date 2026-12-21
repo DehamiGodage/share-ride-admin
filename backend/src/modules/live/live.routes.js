@@ -5,6 +5,7 @@ import { httpError } from '../../core/httpError.js';
 import { auditLog } from '../../core/audit.js';
 import { Ride, RideStop } from '../rides/rides.model.js';
 import { readReason } from '../rides/rides.routes.js';
+import { latestLocations, trackingSnapshot } from '../rides/tracking.js';
 
 const router = express.Router();
 
@@ -43,7 +44,7 @@ export async function buildLiveSnapshot({ filter = 'all', countsOnly = false, ad
   });
 
   const rideIds = filtered.map((r) => r._id);
-  const [stopsList, activeGrants] = await Promise.all([
+  const [stopsList, activeGrants, locations] = await Promise.all([
     !countsOnly && rideIds.length
       ? RideStop.find({ rideId: { $in: rideIds } }).sort({ order: 1 }).lean()
       : [],
@@ -54,6 +55,7 @@ export async function buildLiveSnapshot({ filter = 'all', countsOnly = false, ad
           expiresAt: { $gt: new Date(now) },
         }).lean()
       : [],
+    countsOnly ? new Map() : latestLocations(rideIds),
   ]);
 
   const stopsByRide = new Map();
@@ -65,13 +67,15 @@ export async function buildLiveSnapshot({ filter = 'all', countsOnly = false, ad
 
   const grantByCode = new Map(activeGrants.map((g) => [g.rideCode, g]));
 
+  if (countsOnly) return { data: [], counts, countsOnly };
+
   const data = filtered
     .map((r) => {
       const code = r.rideCode || String(r._id);
       const grant = grantByCode.get(code);
-      const hasOpenReport = (r.linkedReports || []).some((rep) => rep.status === 'open');
-      const exact = !countsOnly && Boolean(r.hasSos || hasOpenReport || grant);
-      const exactPos = r.tracking?.exactPosition;
+      const exact = Boolean(r.hasSos || grant);
+      const tracking = trackingSnapshot(r, locations.get(String(r._id)));
+      const exactPos = tracking.exactPosition;
       const pos =
         !countsOnly && exactPos?.lat != null && exactPos?.lng != null
           ? {
@@ -80,10 +84,10 @@ export async function buildLiveSnapshot({ filter = 'all', countsOnly = false, ad
             }
           : null;
 
-      const lastUpdateAt = r.tracking?.lastUpdateAt ? new Date(r.tracking.lastUpdateAt).getTime() : null;
+      const lastUpdateAt = tracking.lastUpdateAt ? new Date(tracking.lastUpdateAt).getTime() : null;
       const lastUpdateAgeSec = lastUpdateAt
         ? Math.max(1, Math.round((now - lastUpdateAt) / 1000))
-        : r.tracking?.lastGapSeconds ?? 0;
+        : tracking.lastGapSeconds ?? 0;
 
       const stops = (stopsByRide.get(String(r._id)) || []).map((s) => ({
         id: String(s._id),
@@ -167,6 +171,9 @@ router.post('/:rideId/break-glass', requirePermission('live_map', 'full'), async
     const ride = await Ride.findOne(filter).lean();
     if (!ride) throw httpError(404, 'NOT_FOUND', 'Ride not found');
 
+    if (ride.status !== 'in_progress') throw httpError(409, 'CONFLICT', 'Only active rides can be tracked.');
+    const locations = await latestLocations([ride._id]);
+    const tracking = trackingSnapshot(ride, locations.get(String(ride._id)));
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
     const code = ride.rideCode || String(ride._id);
 
@@ -190,7 +197,7 @@ router.post('/:rideId/break-glass', requirePermission('live_map', 'full'), async
     res.json({
       data: {
         rideId: code,
-        position: ride.tracking?.exactPosition || null,
+        position: tracking.exactPosition || null,
         approximate: false,
         expiresAt: expiresAt.toISOString(),
         reason,

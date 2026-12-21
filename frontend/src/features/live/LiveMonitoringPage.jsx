@@ -1,7 +1,7 @@
 /*
   P13 LIVE MONITORING PAGE (route /live)
   Purpose: see what is happening on the road right now and react quickly to trouble (UC-06, UC-13, FR-44).
-  Privacy: approximate (~1 km) positions by default, exact only for active SOS / open report
+  Privacy: approximate (~1 km) positions by default, exact only for active SOS
   or via 15-minute Break-glass with a required written reason.
 */
 
@@ -44,7 +44,7 @@ const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
 export default function LiveMonitoringPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialRideId = searchParams.get('rideId');
-  const { permissions, can } = useAuth();
+  const { permissions, can, role, devBypass } = useAuth();
   const toast = useToast();
 
   const canFullMap = can('live_map', 'full');
@@ -53,7 +53,7 @@ export default function LiveMonitoringPage() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const requestKey = `${filter}#${attempt}`;
+  const requestKey = `${role}:${filter}#${attempt}`;
   const [snapshot, setSnapshot] = useState({
     key: null,
     rides: [],
@@ -66,6 +66,11 @@ export default function LiveMonitoringPage() {
   const [breakGlassTarget, setBreakGlassTarget] = useState(null);
   const [notifyTarget, setNotifyTarget] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const loading = snapshot.key !== requestKey && snapshot.rides.length === 0 && !snapshot.error;
   const { rides, counts, error, updatedAt } = snapshot;
@@ -106,43 +111,60 @@ export default function LiveMonitoringPage() {
     }
 
     let ws;
-    try {
-      const wsBase = API_BASE.replace(/^http/, 'ws');
+    let reconnect;
+    let closed = false;
+    function connect() {
+      if (closed) return;
+      const url = new URL('/admin/live', API_BASE.replace(/^http/, 'ws'));
       const token = getAccessToken();
-      const url = token ? `${wsBase}/admin/live?token=${encodeURIComponent(token)}` : `${wsBase}/admin/live`;
-      ws = new WebSocket(url);
-      ws.onopen = () => setConnMode('ws');
-      ws.onmessage = (evt) => {
-        try {
-          const msg = JSON.parse(evt.data);
-          if (msg.type === 'live.snapshot' && Array.isArray(msg.data)) {
-            setSnapshot((prev) => ({
-              ...prev,
-              rides: msg.data,
-              counts: msg.counts || prev.counts,
-              error: null,
-              updatedAt: new Date().toISOString(),
-            }));
-          }
-        } catch {
-          // ignore non-JSON frames
-        }
-      };
-      ws.onerror = () => setConnMode('polling');
-      ws.onclose = () => setConnMode('polling');
-    } catch {
-      // keep polling fallback
+      if (token) url.searchParams.set('token', token);
+      else if (devBypass) url.searchParams.set('role', role);
+      try {
+        ws = new WebSocket(url);
+        ws.onopen = () => { if (!closed) setConnMode('ws'); };
+        ws.onmessage = (evt) => {
+          if (closed) return;
+          try {
+            const msg = JSON.parse(evt.data);
+            if (msg.type === 'live.snapshot' && Array.isArray(msg.data)) {
+              setSnapshot((prev) => ({
+                ...prev, rides: msg.data, counts: msg.counts || prev.counts,
+                error: null, updatedAt: new Date().toISOString(),
+              }));
+            }
+          } catch { /* Ignore invalid frames. */ }
+        };
+        ws.onerror = () => ws.close();
+        ws.onclose = () => {
+          if (closed) return;
+          setConnMode('polling');
+          refresh();
+          reconnect = setTimeout(connect, 8000);
+        };
+      } catch {
+        setConnMode('polling');
+        reconnect = setTimeout(connect, 8000);
+      }
     }
-
+    connect();
     return () => {
+      closed = true;
       clearInterval(poll);
+      clearTimeout(reconnect);
       if (ws) ws.close();
     };
-  }, [refresh]);
+  }, [refresh, role, devBypass]);
 
   const visibleRides = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return rides.filter((r) => {
+    if (countsOnly) return [];
+    return rides.map(r => {
+      if (!r.hasSos && r.breakGlassActive && Date.parse(r.breakGlassExpiresAt) <= clock) {
+        const round = n => Math.round(n * 100) / 100;
+        return { ...r, approximate: true, breakGlassActive: false, position: r.position ? { lat: round(r.position.lat), lng: round(r.position.lng) } : null };
+      }
+      return r;
+    }).filter((r) => {
       if (filter === 'sos' && !r.hasSos) return false;
       if (filter === 'delayed' && !r.delayed) return false;
       if (filter === 'instant_join' && !(r.modes || []).includes('instant_join')) return false;
@@ -150,7 +172,7 @@ export default function LiveMonitoringPage() {
       if (!q) return true;
       return `${r.rideId} ${r.from} ${r.to} ${r.driver?.name || ''}`.toLowerCase().includes(q);
     });
-  }, [rides, filter, search]);
+  }, [rides, filter, search, countsOnly, clock]);
 
   const selectedRide = useMemo(
     () => visibleRides.find((r) => r.rideId === selectedId) || visibleRides[0] || null,
@@ -181,11 +203,11 @@ export default function LiveMonitoringPage() {
     }
   }
 
-  function handleNotifyDriver(reason) {
+  function handleNotifyDriver() {
     const target = notifyTarget;
     setNotifyTarget(null);
     if (!target) return;
-    toast.success(`Alert sent to ${target.driver?.name || 'driver'} (${target.rideId}): ${reason}`);
+    toast.error('Operational driver alerts are unavailable until the notification service supports them.');
   }
 
   const liveMarkers = useMemo(
@@ -268,7 +290,7 @@ export default function LiveMonitoringPage() {
       {loading && <LoadingSkeleton lines={8} />}
       {!loading && error && <ErrorState message={error.message} onRetry={refresh} />}
 
-      {!loading && !error && visibleRides.length === 0 && (
+      {!loading && !error && !countsOnly && visibleRides.length === 0 && (
         <div className="card">
           <EmptyState
             title="No rides in progress right now"
@@ -282,7 +304,7 @@ export default function LiveMonitoringPage() {
         </div>
       )}
 
-      {!loading && !error && visibleRides.length > 0 && (
+      {!loading && !error && (countsOnly || visibleRides.length > 0) && (
         <div className="live__layout">
           {/* ---------- Left (70%): Map + Selected Ride Card ---------- */}
           <div className="live__map-col">
@@ -395,7 +417,7 @@ export default function LiveMonitoringPage() {
           </div>
 
           {/* ---------- Right (30%): Priority-Sorted Ride List ---------- */}
-          <aside className="live__list" aria-label="Rides in progress">
+          {!countsOnly && <aside className="live__list" aria-label="Rides in progress">
             <div className="live__list-head">
               <span><Radio size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} aria-hidden="true" />In progress ({visibleRides.length})</span>
               <span className="live__sub">Priority order</span>
@@ -427,7 +449,7 @@ export default function LiveMonitoringPage() {
                 );
               })}
             </ul>
-          </aside>
+          </aside>}
         </div>
       )}
 

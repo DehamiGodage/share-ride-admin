@@ -3,6 +3,7 @@ import { Link, matchPath, useLocation } from 'react-router-dom';
 import { Bell, ChevronDown, HelpCircle, LogOut, Search, User } from 'lucide-react';
 import { APP_ROUTES, ROLE_LABEL } from './routes';
 import { useAuth } from './AuthContext';
+import { api } from '../shared/api/client.js';
 
 
 
@@ -34,6 +35,23 @@ export default function TopBar() {
   } = useAuth();
   const [open, setOpen] = useState(false);
   const searchRef = useRef(null);
+  const [query, setQuery] = useState('');
+  const [searchResult, setSearchResult] = useState({ query: '', role: null, items: [], error: false });
+  const currentResults = searchResult.query === query.trim() && searchResult.role === role;
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) return undefined;
+    let stale = false;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await api.get('/admin/search', { q });
+        if (!stale) setSearchResult({ query: q, role, items: response.data || [], error: false });
+      } catch {
+        if (!stale) setSearchResult({ query: q, role, items: [], error: true });
+      }
+    }, 250);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [query, role]);
 
   // MOCK: replaced by GET /admin/sos/summary (polled) when the SOS module exists.
   const activeSos = 2;
@@ -69,11 +87,20 @@ export default function TopBar() {
 
       <div className="topbar__spacer" />
 
-      <label className="search">
-        <Search size={16} aria-hidden="true" />
-        <input ref={searchRef} type="search" placeholder="Search users, rides, reports…" aria-label="Global search" />
-        <kbd>Ctrl K</kbd>
-      </label>
+      <div style={{ position: 'relative' }} onKeyDown={e => { if (e.key === 'Escape') setQuery(''); }}>
+        <label className="search">
+          <Search size={16} aria-hidden="true" />
+          <input ref={searchRef} type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search rides and bookings" aria-label="Global search" />
+          <kbd>Ctrl K</kbd>
+        </label>
+        {query.trim() && (
+          <div className="menu__panel" style={{ width: 300 }}>
+            {!currentResults ? <p className="menu__label">Searching...</p> : searchResult.error ? <p className="menu__label">Search unavailable</p> : !searchResult.items.length ? <p className="menu__label">No matches</p> : searchResult.items.map(item => (
+              <Link key={`${item.type}:${item.id}`} to={item.path} className="menu__item" onClick={() => setQuery('')}>{item.label}</Link>
+            ))}
+          </div>
+        )}
+      </div>
 
      {activeSos > 0 && can('sos_reports', 'full') && (
         <Link to="/safety" className="sos-badge" aria-label={`${activeSos} active SOS alerts`}>

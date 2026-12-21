@@ -26,7 +26,7 @@ export default function LineBarChart({
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
-  const allVals = series.flatMap((s) => s.data || []).filter((v) => typeof v === 'number');
+  const allVals = series.flatMap((s) => s.data || []).filter(Number.isFinite);
   const maxVal = Math.max(1, ...allVals);
   const ticks = 4;
   const stepX = labels.length > 1 ? plotW / (labels.length - 1) : plotW / 2;
@@ -65,7 +65,7 @@ export default function LineBarChart({
         {barSeries.map((s, bi) => {
           const color = s.color || DEFAULT_COLORS[series.indexOf(s) % DEFAULT_COLORS.length];
           return (s.data || []).map((val, i) => {
-            if (val === null || val === undefined) return null;
+            if (!Number.isFinite(val)) return null;
             const center = labels.length === 1 ? pad.left + plotW / 2 : pad.left + (i + 0.5) * barSlot;
             const offset = (bi - (barSeries.length - 1) / 2) * (barWidth + 2);
             const h = (val / maxVal) * plotH;
@@ -75,7 +75,7 @@ export default function LineBarChart({
                 x={center + offset - barWidth / 2}
                 y={pad.top + plotH - h}
                 width={barWidth}
-                height={Math.max(1, h)}
+                height={h}
                 rx="3"
                 fill={color}
                 opacity="0.88"

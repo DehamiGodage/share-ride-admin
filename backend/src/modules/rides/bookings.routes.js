@@ -2,8 +2,9 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { requirePermission } from '../../core/permissions.js';
 import { httpError } from '../../core/httpError.js';
-import { auditLog } from '../../core/audit.js';
-import { Booking, Ride, SegmentSeat } from './rides.model.js';
+import { auditCancellation, cancelBooking, cancellationTransaction } from './cancellation.js';
+import { Booking } from './rides.model.js';
+import { bookingExpiry, expiringBookingFilter } from './bookingExpiry.js';
 import { parseDate, parsePaging, readReason } from './rides.routes.js';
 
 const router = express.Router();
@@ -51,17 +52,20 @@ export function buildBookingFilter(query, { includeTab = true, anonymised = fals
   if (from) parts.push({ requestedAt: { $gte: from } });
   if (to) parts.push({ requestedAt: { $lte: new Date(to.getTime() + DAY - 1) } });
 
-  if (query.seatsMin !== undefined && query.seatsMin !== '') {
-    parts.push({ seats: { $gte: Number(query.seatsMin) } });
-  }
-  if (query.seatsMax !== undefined && query.seatsMax !== '') {
-    parts.push({ seats: { $lte: Number(query.seatsMax) } });
-  }
-  if (query.fareMin !== undefined && query.fareMin !== '') {
-    parts.push({ fareTotal: { $gte: Number(query.fareMin) } });
-  }
-  if (query.fareMax !== undefined && query.fareMax !== '') {
-    parts.push({ fareTotal: { $lte: Number(query.fareMax) } });
+  for (const [field, minKey, maxKey] of [
+    ['seats', 'seatsMin', 'seatsMax'], ['fareTotal', 'fareMin', 'fareMax'],
+  ]) {
+    const bounds = {};
+    for (const [key, operator] of [[minKey, '$gte'], [maxKey, '$lte']]) {
+      if (query[key] === undefined || query[key] === '') continue;
+      const value = Number(query[key]);
+      if (!Number.isFinite(value) || value < 0 || (field === 'seats' && !Number.isInteger(value))) {
+        throw httpError(400, 'VALIDATION_ERROR', `${key} must be a valid non-negative number`);
+      }
+      bounds[operator] = value;
+    }
+    if (bounds.$gte > bounds.$lte) throw httpError(400, 'VALIDATION_ERROR', `${minKey} must be on or below ${maxKey}`);
+    if (Object.keys(bounds).length) parts.push({ [field]: bounds });
   }
 
   if (query.expiringWithinMinutes !== undefined && query.expiringWithinMinutes !== '') {
@@ -69,11 +73,7 @@ export function buildBookingFilter(query, { includeTab = true, anonymised = fals
     if (!Number.isFinite(mins) || mins < 1) {
       throw httpError(400, 'VALIDATION_ERROR', 'expiringWithinMinutes must be a positive number');
     }
-    const now = new Date();
-    parts.push({
-      status: 'requested',
-      expiresAt: { $ne: null, $lte: new Date(now.getTime() + mins * 60 * 1000) },
-    });
+    parts.push(expiringBookingFilter(new Date(), mins));
   }
 
   const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
@@ -121,7 +121,7 @@ export function toBookingListItem(b, anonymised = false) {
     mode: b.mode,
     status: b.status,
     requestedAt: b.requestedAt,
-    expiresAt: b.expiresAt,
+    expiresAt: bookingExpiry(b),
     driverResponseSeconds: b.driverResponseSeconds,
     cancelledBy: b.cancelledBy,
   };
@@ -210,54 +210,14 @@ router.post('/:id/force-cancel', requirePermission('rides_bookings', 'full'), as
       throw httpError(409, 'CONFLICT', `Booking is already ${before.status} and cannot be force-cancelled.`);
     }
 
-    const now = new Date();
-    const after = await Booking.findOneAndUpdate(
-      { _id: before._id, status: { $in: ['requested', 'accepted', 'picked_up'] } },
-      {
-        $set: {
-          status: 'cancelled',
-          cancelledBy: 'admin',
-          cancellationReason: reason,
-        },
-        $inc: { version: 1 },
-        $push: {
-          timeline: {
-            id: `tl-fc-${Date.now()}`,
-            title: 'Force cancelled by admin',
-            by: req.user.name,
-            at: now,
-            note: reason,
-          },
-        },
-      },
-      { returnDocument: 'after', lean: true }
-    );
-    if (!after) {
-      throw httpError(409, 'CONFLICT', 'Booking changed state before force cancel could complete.');
-    }
-
-    // Release seats on ride and segments if previously counted as accepted/picked_up
-    if (before.status === 'accepted' || before.status === 'picked_up') {
-      await Promise.all([
-        Ride.updateOne(
-          { _id: before.rideId, seatsBooked: { $gte: before.seats } },
-          { $inc: { seatsBooked: -before.seats } }
-        ),
-        SegmentSeat.updateMany(
-          { rideId: before.rideId, bookedSeats: { $gte: before.seats } },
-          { $inc: { bookedSeats: -before.seats, freeSeats: before.seats } }
-        ),
-      ]);
-    }
-
-    await auditLog({
-      req,
-      action: 'booking.force_cancel',
-      targetType: 'booking',
-      targetId: after.bookingCode || String(after._id),
-      reason,
-      before: { status: before.status },
-      after: { status: 'cancelled', cancelledBy: 'admin' },
+    const after = await cancellationTransaction(async (session) => {
+      const updated = await cancelBooking(before, reason, req, session, new Date());
+      await auditCancellation(req, session, {
+        action: 'booking.force_cancel', targetType: 'booking',
+        targetId: updated.bookingCode || String(updated._id), reason,
+        before: { status: before.status }, after: { status: 'cancelled', cancelledBy: 'admin' },
+      });
+      return updated;
     });
 
     res.json({ data: toBookingDetail(after, false) });

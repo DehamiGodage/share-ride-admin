@@ -8,12 +8,13 @@ import './charts.css';
 */
 export default function HorizontalBarChart({ items = [], valueFormatter = (v) => v.toLocaleString('en-US') }) {
   if (!items.length) return <p className="ch-card__sub">No data for this period.</p>;
-  const max = Math.max(1, ...items.map((i) => i.value || 0));
+  const max = Math.max(1, ...items.map(i => i.value).filter(Number.isFinite));
 
   return (
     <div className="ch-hbars">
       {items.map((item) => {
-        const pct = Math.min(100, Math.round(((item.value || 0) / max) * 100));
+        const visible = Number.isFinite(item.value);
+        const pct = visible ? Math.min(100, Math.round((item.value / max) * 100)) : 0;
         return (
           <div key={item.label}>
             <div className="ch-hbar__top">
@@ -21,12 +22,12 @@ export default function HorizontalBarChart({ items = [], valueFormatter = (v) =>
                 <strong>{item.label}</strong>
                 {item.hint && <span className="ch-card__sub" style={{ display: 'inline', marginLeft: 6 }}>{item.hint}</span>}
               </span>
-              <strong>{valueFormatter(item.value || 0)}</strong>
+              <strong>{visible ? valueFormatter(item.value) : '<5'}</strong>
             </div>
             <div className="ch-hbar__track" aria-hidden="true">
               <div
                 className="ch-hbar__fill"
-                style={{ width: `${Math.max(2, pct)}%`, background: item.color || undefined }}
+                style={{ width: `${pct}%`, background: item.color || undefined }}
               />
             </div>
           </div>

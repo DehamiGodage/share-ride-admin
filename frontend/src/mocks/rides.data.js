@@ -200,7 +200,7 @@ for (let i = 0; i < 28; i += 1) {
 
     // Deliberate un-expired request on R-5506 for integrity check
     const staleRequested = i === 5 && b === 0;
-    const requestedAt = new Date(Date.parse(departureAt) - (4 - b) * HOUR).toISOString();
+    const requestedAt = new Date(bkStatus === 'requested' && !staleRequested ? now - 10 * 1000 : Date.parse(departureAt) - (4 - b) * HOUR).toISOString();
     let expiresAt = null;
     if (bkStatus === 'requested') {
       expiresAt = staleRequested

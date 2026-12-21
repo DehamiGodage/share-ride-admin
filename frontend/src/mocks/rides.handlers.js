@@ -34,29 +34,28 @@ function toRideListItem(r, analyst = false) {
   };
 }
 
-function toRideDetail(r, analyst = false) {
+function toRideDetail(r, analyst = false, canTrack = false) {
   const rideBookings = MOCK_BOOKINGS.filter((b) => b.rideId === r.id).map((b) => ({
     ...b,
     passenger: analyst ? { id: b.passenger.id, name: `Passenger ${b.passenger.id}` } : b.passenger,
     driver: analyst ? { id: b.driver.id, name: `Driver ${b.driver.id}` } : b.driver,
   }));
 
-  const bgExpires = MOCK_BREAK_GLASS.get(r.id);
-  const breakGlassActive = Boolean(bgExpires && bgExpires > Date.now());
-  const exactAllowed = r.tracking.hasSos || r.linkedReports.some((rep) => rep.status === 'open') || breakGlassActive;
+  const exactAllowed = r.tracking.hasSos;
 
   return {
     ...r,
+    tracking: { updatesCount: r.tracking.updatesCount, lastUpdateAt: r.tracking.lastUpdateAt, lastGapSeconds: r.tracking.lastGapSeconds, gapOver60s: r.tracking.lastGapSeconds > 60 },
     driver: analyst ? { ...r.driver, name: `Driver ${r.driver.id}` } : r.driver,
     bookings: rideBookings,
-    pins: exactAllowed || !analyst
+    pins: !analyst
       ? rideBookings.flatMap((b) => [
           { id: `${b.id}-pu`, label: `Pickup: ${b.pickup}`, sublabel: analyst ? b.id : `${b.passenger.name} (${b.seats} seat)`, lat: b.pickupCoords.lat, lng: b.pickupCoords.lng, kind: 'pickup' },
           { id: `${b.id}-do`, label: `Drop-off: ${b.dropoff}`, sublabel: analyst ? b.id : b.passenger.name, lat: b.dropoffCoords.lat, lng: b.dropoffCoords.lng, kind: 'dropoff' },
         ])
       : [],
     liveMarker:
-      r.status === 'in_progress' && !analyst
+      r.status === 'in_progress' && canTrack && !analyst
         ? {
             id: r.id,
             label: `${r.id} · ${r.from} → ${r.to}`,
@@ -90,6 +89,27 @@ function toBookingListItem(b, analyst = false) {
     cancelledBy: b.cancelledBy,
   };
 }
+
+function cancelMockBooking(booking, reason, now) {
+  const ride = MOCK_RIDES.find(r => r.id === booking.rideId);
+  if (ride && ['accepted', 'picked_up'].includes(booking.status)) {
+    for (const segment of ride.segmentSeats) {
+      if (booking.mode === 'entire_ride' || booking.segments.includes(segment.segmentId) || booking.segments.includes(`${segment.from} → ${segment.to}`)) {
+        segment.bookedSeats = Math.max(0, segment.bookedSeats - booking.seats);
+        segment.freeSeats = segment.totalSeats - segment.bookedSeats;
+        segment.overbooked = segment.bookedSeats > segment.totalSeats;
+      }
+    }
+    ride.seatsBooked = Math.max(0, ...ride.segmentSeats.map(segment => segment.bookedSeats));
+  }
+  booking.status = 'cancelled';
+  booking.cancelledBy = 'admin';
+  booking.cancellationReason = reason;
+  booking.timeline.push({ id: `${booking.id}-cancel-${Date.now()}`, title: 'Booking cancelled by admin', by: 'Dev Admin', at: now, note: reason });
+  booking.notificationsSent = [...(booking.notificationsSent || []), ...[booking.passenger.id, booking.driver.id].map(id => ({ id: `${booking.id}-cancel-${id}`, event: 'booking.cancelled', channel: 'in_app', status: 'queued', at: now }))];
+}
+
+const canManageRides = request => ['super_admin', 'operations'].includes(request.headers.get('x-dev-role') || 'super_admin');
 
 const RIDE_TABS = ['published', 'in_progress', 'completed', 'cancelled', 'draft', 'all'];
 const BOOKING_TABS = ['all', 'requested', 'accepted', 'picked_up', 'completed', 'cancelled', 'expired', 'no_show'];
@@ -184,11 +204,12 @@ export const ridesHandlers = [
   http.get(`${API}/admin/rides/:id`, ({ params, request }) => {
     const ride = MOCK_RIDES.find((r) => r.id === params.id);
     if (!ride) return fail(404, 'NOT_FOUND', 'Ride not found');
-    return HttpResponse.json({ data: toRideDetail(ride, isAnalyst(request)) });
+    return HttpResponse.json({ data: toRideDetail(ride, isAnalyst(request), ['super_admin', 'safety'].includes(request.headers.get('x-dev-role') || 'super_admin')) });
   }),
 
   // POST /admin/rides/:id/cancel (P10, P11)
   http.post(`${API}/admin/rides/:id/cancel`, async ({ params, request }) => {
+    if (!canManageRides(request)) return fail(403, 'FORBIDDEN', 'Access denied');
     const ride = MOCK_RIDES.find((r) => r.id === params.id);
     if (!ride) return fail(404, 'NOT_FOUND', 'Ride not found');
     if (ride.status !== 'published' && ride.status !== 'in_progress') {
@@ -203,31 +224,23 @@ export const ridesHandlers = [
     const nowIso = new Date().toISOString();
     ride.timeline.push({
       id: `${ride.id}-tl-cancel-${Date.now()}`,
-      title: 'Ride cancelled by admin (accepted passengers notified)',
+      title: 'Ride cancelled by admin',
       by: 'Dev Admin',
       at: nowIso,
       note: reason,
     });
-    MOCK_BOOKINGS.forEach((b) => {
-      if (b.rideId === ride.id && (b.status === 'accepted' || b.status === 'requested')) {
-        b.status = 'cancelled';
-        b.cancelledBy = 'admin';
-        b.cancellationReason = `Ride cancelled by admin: ${reason}`;
-        b.timeline.push({
-          id: `${b.id}-tl-rc-${Date.now()}`,
-          title: 'Booking cancelled (ride cancelled by admin)',
-          by: 'Dev Admin',
-          at: nowIso,
-          note: reason,
-        });
+    MOCK_BOOKINGS.forEach(b => {
+      if (b.rideId === ride.id && ['requested', 'accepted', 'picked_up'].includes(b.status)) {
+        cancelMockBooking(b, `Ride cancelled by admin: ${reason}`, nowIso);
       }
     });
 
-    return HttpResponse.json({ data: toRideDetail(ride, isAnalyst(request)) });
+    return HttpResponse.json({ data: toRideDetail(ride, isAnalyst(request), ['super_admin', 'safety'].includes(request.headers.get('x-dev-role') || 'super_admin')) });
   }),
 
   // POST /admin/rides/:id/flag (P10, P11)
   http.post(`${API}/admin/rides/:id/flag`, async ({ params, request }) => {
+    if (!canManageRides(request)) return fail(403, 'FORBIDDEN', 'Access denied');
     const ride = MOCK_RIDES.find((r) => r.id === params.id);
     if (!ride) return fail(404, 'NOT_FOUND', 'Ride not found');
     const body = await request.json();
@@ -276,7 +289,7 @@ export const ridesHandlers = [
         const mins = Number(p.get('expiringWithinMinutes'));
         if (!b.expiresAt || b.status !== 'requested') return false;
         const diffMin = (Date.parse(b.expiresAt) - Date.now()) / 60000;
-        if (diffMin > mins) return false;
+        if (diffMin <= 0 || diffMin > mins) return false;
       }
       return true;
     });
@@ -323,6 +336,7 @@ export const ridesHandlers = [
 
   // POST /admin/bookings/:id/force-cancel (P12)
   http.post(`${API}/admin/bookings/:id/force-cancel`, async ({ params, request }) => {
+    if (!canManageRides(request)) return fail(403, 'FORBIDDEN', 'Access denied');
     const b = MOCK_BOOKINGS.find((item) => item.id === params.id);
     if (!b) return fail(404, 'NOT_FOUND', 'Booking not found');
     if (['completed', 'cancelled', 'expired', 'no_show'].includes(b.status)) {
@@ -332,17 +346,18 @@ export const ridesHandlers = [
     const reason = String(body?.reason || '').trim();
     if (reason.length < 5) return fail(400, 'VALIDATION_ERROR', 'A written reason of at least 5 characters is required.');
 
-    b.status = 'cancelled';
-    b.cancelledBy = 'admin';
-    b.cancellationReason = reason;
-    b.timeline.push({
-      id: `${b.id}-tl-fc-${Date.now()}`,
-      title: 'Force cancelled by admin',
-      by: 'Dev Admin',
-      at: new Date().toISOString(),
-      note: reason,
-    });
+    cancelMockBooking(b, reason, new Date().toISOString());
     return HttpResponse.json({ data: b });
+  }),
+
+  http.get(`${API}/admin/search`, ({ request }) => {
+    const q = (new URL(request.url).searchParams.get('q') || '').trim().toLowerCase();
+    const matches = (value) => String(value || '').toLowerCase().includes(q);
+    const data = q ? [
+      ...MOCK_RIDES.filter(r => [r.id, r.from, r.to].some(matches)).slice(0, 5).map(r => ({ type: 'ride', id: r.id, label: `${r.id}: ${r.from} - ${r.to}`, path: `/rides/${r.id}` })),
+      ...MOCK_BOOKINGS.filter(b => [b.id, b.rideId, b.route].some(matches)).slice(0, 5).map(b => ({ type: 'booking', id: b.id, label: `${b.id}: ${b.route}`, path: `/bookings?q=${b.id}` })),
+    ] : [];
+    return HttpResponse.json({ data, meta: { total: data.length } });
   }),
 
   // GET /admin/live/rides (P13)
@@ -360,12 +375,11 @@ export const ridesHandlers = [
       return true;
     });
 
-    const data = activeRides
+    const data = (countsOnly ? [] : activeRides)
       .map((r) => {
-        const bgExpires = MOCK_BREAK_GLASS.get(r.id);
+        const bgExpires = MOCK_BREAK_GLASS.get(`${role}:${r.id}`);
         const breakGlassActive = Boolean(bgExpires && bgExpires > Date.now());
-        const hasOpenReport = r.linkedReports.some((rep) => rep.status === 'open');
-        const exact = !countsOnly && (r.tracking.hasSos || hasOpenReport || breakGlassActive);
+        const exact = !countsOnly && (r.tracking.hasSos || breakGlassActive);
         const pos = exact ? r.tracking.exactPosition : r.tracking.approxPosition;
         const lastUpdateAgeSec = r.tracking.lastUpdateAt
           ? Math.max(1, Math.round((Date.now() - Date.parse(r.tracking.lastUpdateAt)) / 1000))
@@ -419,6 +433,8 @@ export const ridesHandlers = [
 
   // POST /admin/live/:rideId/break-glass (P13)
   http.post(`${API}/admin/live/:rideId/break-glass`, async ({ params, request }) => {
+    const role = request.headers.get('x-dev-role') || 'super_admin';
+    if (!['super_admin', 'safety'].includes(role)) return fail(403, 'FORBIDDEN', 'Access denied');
     const ride = MOCK_RIDES.find((r) => r.id === params.rideId);
     if (!ride) return fail(404, 'NOT_FOUND', 'Ride not found');
     const body = await request.json();
@@ -426,7 +442,7 @@ export const ridesHandlers = [
     if (reason.length < 5) return fail(400, 'VALIDATION_ERROR', 'A written reason of at least 5 characters is required.');
 
     const expiresAt = Date.now() + 15 * 60 * 1000;
-    MOCK_BREAK_GLASS.set(ride.id, expiresAt);
+    MOCK_BREAK_GLASS.set(`${role}:${ride.id}`, expiresAt);
     return HttpResponse.json({
       data: {
         rideId: ride.id,

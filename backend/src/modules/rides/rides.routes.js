@@ -1,8 +1,10 @@
 import express from 'express';
 import mongoose from 'mongoose';
-import { requirePermission } from '../../core/permissions.js';
+import { requirePermission, can } from '../../core/permissions.js';
 import { httpError } from '../../core/httpError.js';
 import { auditLog } from '../../core/audit.js';
+import { auditCancellation, cancelBooking, cancellationTransaction } from './cancellation.js';
+import { bookingExpiry } from './bookingExpiry.js';
 import { Booking, Ride, RideStop, SegmentSeat } from './rides.model.js';
 
 const router = express.Router();
@@ -106,17 +108,20 @@ export function buildRideFilter(query, { includeTab = true, anonymised = false }
   if (from) parts.push({ departureAt: { $gte: from } });
   if (to) parts.push({ departureAt: { $lte: new Date(to.getTime() + DAY - 1) } });
 
-  if (query.priceMin !== undefined && query.priceMin !== '') {
-    parts.push({ pricePerSeat: { $gte: Number(query.priceMin) } });
-  }
-  if (query.priceMax !== undefined && query.priceMax !== '') {
-    parts.push({ pricePerSeat: { $lte: Number(query.priceMax) } });
-  }
-  if (query.seatsMin !== undefined && query.seatsMin !== '') {
-    parts.push({ seatsTotal: { $gte: Number(query.seatsMin) } });
-  }
-  if (query.seatsMax !== undefined && query.seatsMax !== '') {
-    parts.push({ seatsTotal: { $lte: Number(query.seatsMax) } });
+  for (const [field, minKey, maxKey] of [
+    ['pricePerSeat', 'priceMin', 'priceMax'], ['seatsTotal', 'seatsMin', 'seatsMax'],
+  ]) {
+    const bounds = {};
+    for (const [key, operator] of [[minKey, '$gte'], [maxKey, '$lte']]) {
+      if (query[key] === undefined || query[key] === '') continue;
+      const value = Number(query[key]);
+      if (!Number.isFinite(value) || value < 0 || (field === 'seatsTotal' && !Number.isInteger(value))) {
+        throw httpError(400, 'VALIDATION_ERROR', `${key} must be a valid non-negative number`);
+      }
+      bounds[operator] = value;
+    }
+    if (bounds.$gte > bounds.$lte) throw httpError(400, 'VALIDATION_ERROR', `${minKey} must be on or below ${maxKey}`);
+    if (Object.keys(bounds).length) parts.push({ [field]: bounds });
   }
 
   if (query.hasBookings === 'true') parts.push({ hasBookings: true });
@@ -167,6 +172,12 @@ export function toRideListItem(r, anonymised = false) {
   };
 }
 
+function trackingGapSeconds(ride, now) {
+  const lastUpdate = new Date(ride.tracking?.lastUpdateAt ?? ride.departureAt ?? now).getTime();
+  const currentGap = Number.isFinite(lastUpdate) ? Math.max(0, Math.floor((now - lastUpdate) / 1000)) : 0;
+  return Math.max(ride.tracking?.lastGapSeconds ?? 0, currentGap);
+}
+
 export function computeIntegrityIssues(ride, segmentSeats, bookings, now = Date.now()) {
   const issues = [];
   if (segmentSeats.some((s) => s.bookedSeats > s.totalSeats)) {
@@ -176,14 +187,14 @@ export function computeIntegrityIssues(ride, segmentSeats, bookings, now = Date.
       message: 'One or more segments have more booked seats than vehicle capacity (NFR-03).',
     });
   }
-  if (bookings.some((b) => b.status === 'requested' && b.expiresAt && new Date(b.expiresAt).getTime() < now)) {
+  if (bookings.some(b => { const expiry = bookingExpiry(b); return b.status === 'requested' && expiry && new Date(expiry).getTime() <= now; })) {
     issues.push({
       code: 'EXPIRED_REQUEST_STALE',
       severity: 'medium',
       message: 'A pending request passed its expiry timestamp without transitioning to Expired (BR-10).',
     });
   }
-  const gapSec = ride.tracking?.lastGapSeconds ?? 0;
+  const gapSec = trackingGapSeconds(ride, now);
   if (ride.status === 'in_progress' && gapSec > 60) {
     issues.push({
       code: 'TRACKING_GAP',
@@ -201,7 +212,7 @@ async function findRideByIdOrCode(id) {
   return ride;
 }
 
-async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
+async function buildRideDetail(ride, anonymised = false, now = Date.now(), canTrack = false) {
   const [stops, segs, bookings] = await Promise.all([
     RideStop.find({ rideId: ride._id }).sort({ order: 1 }).lean(),
     SegmentSeat.find({ rideId: ride._id }).sort({ order: 1 }).lean(),
@@ -231,7 +242,7 @@ async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
     mode: b.mode,
     status: b.status,
     requestedAt: b.requestedAt,
-    expiresAt: b.expiresAt,
+    expiresAt: bookingExpiry(b),
   }));
 
   const pins = anonymised
@@ -261,8 +272,7 @@ async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
 
   const roundApprox = (v) => Math.round(v * 100) / 100;
   const exactPos = ride.tracking?.exactPosition;
-  const hasOpenReport = (ride.linkedReports || []).some((rep) => rep.status === 'open');
-  const exactAllowed = Boolean(ride.hasSos || hasOpenReport);
+  const exactAllowed = Boolean(ride.hasSos);
 
   return {
     id: ride.rideCode || String(ride._id),
@@ -311,7 +321,7 @@ async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
     bookings: safeBookings,
     pins,
     liveMarker:
-      ride.status === 'in_progress' && !anonymised && exactPos?.lat != null
+      ride.status === 'in_progress' && canTrack && !anonymised && exactPos?.lat != null && exactPos?.lng != null
         ? {
             id: ride.rideCode || String(ride._id),
             label: `${ride.rideCode} · ${ride.from} → ${ride.to}`,
@@ -325,8 +335,8 @@ async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
     tracking: {
       updatesCount: ride.tracking?.updatesCount ?? 0,
       lastUpdateAt: ride.tracking?.lastUpdateAt ?? null,
-      gapOver60s: ride.status === 'in_progress' && (ride.tracking?.lastGapSeconds ?? 0) > 60,
-      lastGapSeconds: ride.tracking?.lastGapSeconds ?? 0,
+      gapOver60s: ride.status === 'in_progress' && trackingGapSeconds(ride, now) > 60,
+      lastGapSeconds: trackingGapSeconds(ride, now),
     },
     integrityIssues,
     linkedRatings: ride.linkedRatings || [],
@@ -386,7 +396,7 @@ router.get('/summary', requirePermission('rides_bookings', 'view'), async (req, 
 
     const [inProgress, publishedToday, totalBookings, acceptedBookings, totalRides, cancelledRides] = await Promise.all([
       Ride.countDocuments({ status: 'in_progress' }),
-      Ride.countDocuments({ status: 'published', createdAt: { $gte: startOfToday } }),
+      Ride.countDocuments({ status: { $in: ['published', 'in_progress', 'completed', 'cancelled'] }, createdAt: { $gte: startOfToday, $lte: now } }),
       Booking.countDocuments({}),
       Booking.countDocuments({ status: { $in: ['accepted', 'picked_up', 'completed'] } }),
       Ride.countDocuments({}),
@@ -410,7 +420,7 @@ router.get('/summary', requirePermission('rides_bookings', 'view'), async (req, 
 router.get('/:id', requirePermission('rides_bookings', 'view'), async (req, res, next) => {
   try {
     const ride = await findRideByIdOrCode(req.params.id);
-    const detail = await buildRideDetail(ride, req.access.scope === 'anonymised');
+    const detail = await buildRideDetail(ride, req.access.scope === 'anonymised', Date.now(), can(req.user.role, 'live_map', 'full'));
     res.json({ data: detail });
   } catch (err) {
     next(err);
@@ -427,56 +437,29 @@ router.post('/:id/cancel', requirePermission('rides_bookings', 'full'), async (r
       throw httpError(409, 'CONFLICT', 'Only Published or In Progress rides can be cancelled.');
     }
 
-    const now = new Date();
-    const after = await Ride.findOneAndUpdate(
-      { _id: before._id, status: { $in: ['published', 'in_progress'] } },
-      {
-        $set: { status: 'cancelled', cancellationReason: reason },
-        $inc: { version: 1 },
-        $push: {
-          timeline: {
-            id: `tl-${Date.now()}`,
-            title: 'Ride cancelled by admin (accepted passengers notified)',
-            by: req.user.name,
-            at: now,
-            note: reason,
-          },
-        },
-      },
-      { returnDocument: 'after', lean: true }
-    );
-    if (!after) {
-      throw httpError(409, 'CONFLICT', 'Ride status changed before cancellation could complete.');
-    }
-
-    await Booking.updateMany(
-      { rideId: before._id, status: { $in: ['requested', 'accepted'] } },
-      {
-        $set: {
-          status: 'cancelled',
-          cancelledBy: 'admin',
-          cancellationReason: `Ride cancelled by admin: ${reason}`,
-        },
-        $push: {
-          timeline: {
-            id: `bk-tl-${Date.now()}`,
-            title: 'Booking cancelled (ride cancelled by admin)',
-            by: req.user.name,
-            at: now,
-            note: reason,
-          },
-        },
+    const after = await cancellationTransaction(async (session) => {
+      const now = new Date();
+      const updated = await Ride.findOneAndUpdate(
+        { _id: before._id, status: before.status },
+        {
+          $set: { status: 'cancelled', cancellationReason: reason },
+          $inc: { version: 1 },
+          $push: { timeline: { id: `tl-${now.getTime()}`, title: 'Ride cancelled by admin', by: req.user.name, at: now, note: reason } },
+        }, { session, returnDocument: 'after', lean: true },
+      );
+      if (!updated) throw httpError(409, 'CONFLICT', 'Ride status changed before cancellation could complete.');
+      const active = await Booking.find({ rideId: before._id, status: { $in: ['requested', 'accepted', 'picked_up'] } }).session(session).lean();
+      for (const booking of active) {
+        await cancelBooking(booking, `Ride cancelled by admin: ${reason}`, req, session, now);
       }
-    );
-
-    await auditLog({
-      req,
-      action: 'ride.cancel',
-      targetType: 'ride',
-      targetId: after.rideCode || String(after._id),
-      reason,
-      before: { status: before.status },
-      after: { status: 'cancelled' },
+      await auditCancellation(req, session, {
+        action: 'ride.cancel', targetType: 'ride', targetId: updated.rideCode || String(updated._id),
+        reason, before: { status: before.status }, after: { status: 'cancelled' },
+      });
+      if (active.some(b => ['accepted', 'picked_up'].includes(b.status))) {
+        return Ride.findById(updated._id).session(session).lean();
+      }
+      return updated;
     });
 
     const detail = await buildRideDetail(after, false);

@@ -134,7 +134,7 @@ export default function RidesPage() {
     try {
       if (type === 'cancel') {
         await api.post(`/admin/rides/${ride.id}/cancel`, { reason });
-        toast.success(`Ride ${ride.id} cancelled and accepted passengers notified.`);
+        toast.success(`Ride ${ride.id} cancelled and passenger notifications queued.`);
       } else {
         await api.post(`/admin/rides/${ride.id}/flag`, { reason });
         toast.success(`Ride ${ride.id} flagged for review.`);
@@ -361,7 +361,7 @@ export default function RidesPage() {
       <ConfirmDialog
         open={dialog?.type === 'cancel'}
         title={`Cancel ride ${dialog?.ride?.id ?? ''}`}
-        message="Only Published or In Progress rides can be cancelled. All accepted passengers will be notified and this action will be recorded in the audit log."
+        message="Only Published or In Progress rides can be cancelled. Passenger notifications will be queued and this action will be recorded in the audit log."
         confirmLabel="Cancel ride"
         danger
         requireReason

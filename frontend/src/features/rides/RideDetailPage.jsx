@@ -90,7 +90,7 @@ export default function RideDetailPage() {
       if (action === 'cancel') {
         const res = await api.post(`/admin/rides/${id}/cancel`, { reason });
         setState((s) => ({ ...s, ride: res.data }));
-        toast.success(`Ride ${id} cancelled. Accepted passengers have been notified.`);
+        toast.success(`Ride ${id} cancelled. Passenger notifications queued.`);
       } else if (action === 'flag') {
         await api.post(`/admin/rides/${id}/flag`, { reason });
         toast.success(`Ride ${id} flagged for review.`);
@@ -508,7 +508,7 @@ export default function RideDetailPage() {
       <ConfirmDialog
         open={dialog === 'cancel'}
         title={`Cancel ride ${ride.id}`}
-        message="All accepted passengers will be notified (FR-41) and this action will be recorded in the audit log."
+        message="Passenger notifications will be queued (FR-41) and this action will be recorded in the audit log."
         confirmLabel="Cancel ride"
         danger
         requireReason

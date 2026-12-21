@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../src/app.js';
 import { User } from '../src/modules/users/users.model.js';
 import { Booking, Ride } from '../src/modules/rides/rides.model.js';
+import { reportCsv, reportPdf } from '../src/modules/analytics/reportExport.js';
 import { suppressSmallGroup } from '../src/modules/analytics/analytics.routes.js';
 
 function mockAnalyticsSources({ users = [], rides = [], bookings = [] } = {}) {
@@ -72,12 +73,38 @@ describe('Analytics privacy & endpoints', () => {
     const jsonRes = await request(app).get('/admin/analytics/fares');
     expect(jsonRes.status).toBe(200);
     expect(jsonRes.body.data.kpis[0].label).toContain('Estimate');
-    expect(jsonRes.body.data.kpis[0].value).toBe('Rs. 3,200');
+    expect(jsonRes.body.data.kpis[0].value).toBe('<5');
 
     const csvRes = await request(app).get('/admin/analytics/fares?format=csv');
     expect(csvRes.status).toBe(200);
     expect(csvRes.headers['content-type']).toContain('text/csv');
     expect(csvRes.text).toContain('Estimated cost-shared volume');
+  });
+
+  it('keeps 90-day analytics aligned to Colombo dates and hides daily groups below five', async () => {
+    mockAnalyticsSources({ users: [{ createdAt: new Date('2026-11-20T19:00:00Z'), emailVerified: true, role: 'driver' }] });
+    const result = await request(app).get('/admin/analytics/growth?from=2026-09-01&to=2026-11-29&compare=true');
+    expect(result.status).toBe(200);
+    const chart = result.body.data.signupsPerDay;
+    expect(chart.labels).toHaveLength(90);
+    expect(chart.series).toHaveLength(2);
+    expect(chart.series[0].data[chart.labels.indexOf('2026-11-21')]).toBeNull();
+  });
+
+  it('filters bookings using matching ride IDs and suppresses small rate groups', async () => {
+    mockAnalyticsSources({ rides: [{ _id: 'matching-ride', from: 'Colombo', to: 'Kandy' }], bookings: [{ status: 'accepted', mode: 'advance' }] });
+    const result = await request(app).get('/admin/analytics/demand?route=Colombo-Kandy&city=Colombo');
+    expect(result.status).toBe(200);
+    expect(Booking.find).toHaveBeenCalledWith(expect.objectContaining({ rideId: { $in: ['matching-ride'] } }));
+    expect(result.body.data.kpis[1].value).toBe('<5');
+  });
+
+  it('exports chart data without revealing suppressed values', async () => {
+    const data = { kpis: [{ label: 'Count', value: '<5' }], chart: { labels: ['Nov 21'], series: [{ name: 'Rides', data: [null] }] } };
+    expect(reportCsv(data)).toContain('Nov 21 Rides');
+    expect(reportCsv(data)).toContain('<5');
+    const pdf = await reportPdf(data, 'growth', { from: new Date('2026-11-20'), to: new Date('2026-11-21') });
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   });
 
   it('rejects unknown analytics tabs with 400 VALIDATION_ERROR', async () => {

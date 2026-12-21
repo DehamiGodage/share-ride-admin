@@ -1,7 +1,9 @@
+import mongoose from 'mongoose';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import { Booking, Ride, SegmentSeat } from '../src/modules/rides/rides.model.js';
+import { bookingExpiry } from '../src/modules/rides/bookingExpiry.js';
 import { buildBookingFilter, toBookingListItem } from '../src/modules/rides/bookings.routes.js';
 
 const sampleBooking = {
@@ -56,6 +58,12 @@ describe('Bookings helpers', () => {
     expect(item.driver.name).toBe('Driver USR-1001');
   });
 
+  it('limits Instant Join requests to two minutes even for older records', () => {
+    const requestedAt = new Date('2026-11-20T06:50:00Z');
+    expect(bookingExpiry({ mode: 'instant_join', requestedAt, expiresAt: null })).toEqual(new Date('2026-11-20T06:52:00Z'));
+    expect(bookingExpiry({ mode: 'instant_join', requestedAt, expiresAt: new Date('2026-11-20T07:00:00Z') })).toEqual(new Date('2026-11-20T06:52:00Z'));
+  });
+
   it('builds expiringWithinMinutes filter', () => {
     const f = buildBookingFilter({ mode: 'instant_join', expiringWithinMinutes: '30' });
     expect(f.$and).toHaveLength(2);
@@ -93,6 +101,8 @@ describe('POST /admin/bookings/:id/force-cancel', () => {
       cancelledBy: 'admin',
       cancellationReason: 'Safety hold',
     });
+    vi.spyOn(mongoose.connection, 'transaction').mockImplementation(work => work({}));
+    vi.spyOn(SegmentSeat, 'find').mockReturnValue({ session: vi.fn().mockReturnValue({ lean: vi.fn().mockResolvedValue(sampleBooking.segments.map((segmentId, i) => ({ _id: String(i), segmentId, bookedSeats: 2 }))) }) });
     const rideUpdate = vi.spyOn(Ride, 'updateOne').mockResolvedValue({ modifiedCount: 1 });
     const segUpdate = vi.spyOn(SegmentSeat, 'updateMany').mockResolvedValue({ modifiedCount: 2 });
 
@@ -100,7 +110,7 @@ describe('POST /admin/bookings/:id/force-cancel', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.status).toBe('cancelled');
     expect(res.body.data.cancelledBy).toBe('admin');
-    expect(rideUpdate).toHaveBeenCalled();
-    expect(segUpdate).toHaveBeenCalled();
+    expect(rideUpdate).toHaveBeenCalledWith({ _id: sampleBooking.rideId }, { $set: { seatsBooked: 1 }, $inc: { version: 1 } }, expect.anything());
+    expect(segUpdate).toHaveBeenCalledWith(expect.objectContaining({ _id: { $in: ['0', '1'] } }), expect.anything(), expect.anything());
   });
 });
