@@ -60,3 +60,18 @@
 .acc-invite__codes { list-style: none; padding: 0; margin: 0 0 var(--space-3); display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); }
 .acc-invite__codes li { padding: 8px 10px; background: #f6f5fb; border-radius: var(--radius-input); text-align: center; }
 .acc-invite__codes code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 14px; }
+.acc-invite__tools { justify-content: flex-start; flex-wrap: wrap; margin-bottom: var(--space-2); }
+.acc-invite__warning {
+  padding: var(--space-3);
+  border-left: 3px solid #b45309;
+  border-radius: var(--radius-input);
+  color: #78350f;
+  background: #fffbeb;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.acc-invite__card { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .acc-invite__codes { grid-template-columns: minmax(0, 1fr); }
+  .acc-invite__tools .btn { width: 100%; justify-content: center; }
+}

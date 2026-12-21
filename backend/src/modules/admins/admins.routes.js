@@ -25,12 +25,12 @@ import mongoose from 'mongoose';
 import Admin from './admin.model.js';
 import AdminInvite from './adminInvite.model.js';
 import Session from '../auth/session.model.js';
-import { createAndSendInvite } from './invite.shared.js';
+import { adminChange, record, revokeLink, adminError } from './invite.shared.js';
 import { requirePermission, permissionsFor, ROLES } from '../../core/permissions.js';
 import { httpError } from '../../core/httpError.js';
-import { auditLog } from '../../core/audit.js';
 
 const router = express.Router();
+router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 router.use(requirePermission('admin_accounts', 'full'));
 
 const MIN_SUPER_ADMINS = 2;
@@ -58,9 +58,6 @@ const toInvite = (i, now = new Date()) => ({
   createdAt: i.createdAt,
 });
 
-const activeSuperAdmins = () => Admin.countDocuments({ role: 'super_admin', status: 'active' });
-const revokeSessions = (adminId) => Session.updateMany({ adminId: String(adminId), revokedAt: null }, { $set: { revokedAt: new Date() } });
-
 function text(value, name, { min = 1, max = 200 } = {}) {
   if (typeof value !== 'string') throw httpError(400, 'VALIDATION_ERROR', `${name} is required`);
   const t = value.trim();
@@ -73,9 +70,9 @@ const roleOf = (v) => {
   return v;
 };
 
-async function loadTarget(req) {
+async function loadTarget(req, session) {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'NOT_FOUND', 'Admin not found');
-  const admin = await Admin.findById(req.params.id);
+  const admin = await Admin.findById(req.params.id).session(session);
   if (!admin) throw httpError(404, 'NOT_FOUND', 'Admin not found');
   return admin;
 }
@@ -102,7 +99,35 @@ router.get('/invites', async (req, res) => {
   res.json({ data: rows.map((i) => toInvite(i, now)) });
 });
 
-// ---------- invites ----------
+// ---------- invitations ----------
+const open = { usedAt: null, revokedAt: null };
+const inviteData = ({ invite, devLink }) => ({ ...toInvite(invite), ...(devLink && { devLink }) });
+const conflict = () => httpError(409, 'CONFLICT', 'The account changed. Refresh and try again.');
+
+async function loadInvite(id, session) {
+  if (!mongoose.isObjectIdOrHexString(id)) throw httpError(404, 'NOT_FOUND', 'Invite not found');
+  const inv = await AdminInvite.findOne({ _id: id, kind: 'invite', ...open }).session(session);
+  if (!inv) throw httpError(404, 'NOT_FOUND', 'Invite not found');
+  return inv;
+}
+
+async function replaceInvite(req, session, issue, fields, previous = null) {
+  const { email, name, role } = fields;
+  if (await Admin.exists({ email }).session(session)) {
+    throw httpError(409, 'ALREADY_EXISTS', 'An admin with this email already exists.');
+  }
+  const filter = { kind: 'invite', email, ...open };
+  const existing = await AdminInvite.findOne({
+    ...filter, expiresAt: { $gt: new Date() }, ...(previous && { _id: { $ne: previous._id } }),
+  }).session(session);
+  if (existing) throw httpError(409, 'INVITE_PENDING', 'A pending invite exists. Resend or revoke it.');
+
+  const _id = new mongoose.Types.ObjectId();
+  const action = previous ? 'admin.invite_resend' : 'admin.invite';
+  await record(req, session, action, 'admin_invite', previous?._id ?? _id, { after: { role } });
+  await AdminInvite.updateMany(filter, revokeLink(), { session });
+  return inviteData(await issue({ _id, kind: 'invite', email, name, role }));
+}
 
 router.post('/invites', async (req, res) => {
   const b = req.body ?? {};
@@ -110,123 +135,119 @@ router.post('/invites', async (req, res) => {
   if (!EMAIL.test(email)) throw httpError(400, 'VALIDATION_ERROR', 'Enter a valid email address.');
   const name = text(b.name, 'Name', { min: 2, max: 80 });
   const role = roleOf(b.role);
-
-  if (await Admin.exists({ email })) throw httpError(409, 'ALREADY_EXISTS', 'An admin with this email already exists.');
-  const open = await AdminInvite.findOne({ kind: 'invite', email, usedAt: null, revokedAt: null, expiresAt: { $gt: new Date() } });
-  if (open) throw httpError(409, 'INVITE_PENDING', 'This email already has an invite that has not expired. Resend or revoke it.');
-
-  const _id = new mongoose.Types.ObjectId();
-  await auditLog({ req, action: 'admin.invite', targetType: 'admin_invite', targetId: String(_id), after: { email, role }, strict: true });
-  await AdminInvite.updateMany({ kind: 'invite', email, usedAt: null, revokedAt: null }, { $set: { revokedAt: new Date() } }); // old expired ones
-  const { invite, devLink } = await createAndSendInvite({ _id, kind: 'invite', email, name, role, invitedBy: { id: req.user.id, name: req.user.name } });
-  res.status(201).json({ data: { ...toInvite(invite), ...(devLink && { devLink }) } });
+  const data = await adminChange(req, (session, issue) =>
+    replaceInvite(req, session, issue, { email, name, role }));
+  res.status(201).json({ data });
 });
 
-async function loadInvite(req) {
-  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'NOT_FOUND', 'Invite not found');
-  const inv = await AdminInvite.findOne({ _id: req.params.id, kind: 'invite', usedAt: null, revokedAt: null });
-  if (!inv) throw httpError(404, 'NOT_FOUND', 'Invite not found');
-  return inv;
-}
-
 router.post('/invites/:id/resend', async (req, res) => {
-  const inv = await loadInvite(req);
-  await auditLog({ req, action: 'admin.invite_resend', targetType: 'admin_invite', targetId: String(inv._id), after: { role: inv.role }, strict: true });
-  // The new link is made first: if the email cannot be sent, the old link still works.
-  const { invite, devLink } = await createAndSendInvite({ kind: 'invite', email: inv.email, name: inv.name, role: inv.role, invitedBy: { id: req.user.id, name: req.user.name } });
-  await AdminInvite.updateOne({ _id: inv._id }, { $set: { revokedAt: new Date() } });
-  res.json({ data: { ...toInvite(invite), ...(devLink && { devLink }) } });
+  const data = await adminChange(req, async (session, issue) => {
+    const inv = await loadInvite(req.params.id, session);
+    return replaceInvite(req, session, issue, inv, inv);
+  });
+  res.json({ data });
 });
 
 router.delete('/invites/:id', async (req, res) => {
-  const inv = await loadInvite(req);
-  await auditLog({ req, action: 'admin.invite_revoke', targetType: 'admin_invite', targetId: String(inv._id), strict: true });
-  await AdminInvite.updateOne({ _id: inv._id, usedAt: null }, { $set: { revokedAt: new Date() } });
+  await adminChange(req, async session => {
+    const inv = await loadInvite(req.params.id, session);
+    await record(req, session, 'admin.invite_revoke', 'admin_invite', inv._id);
+    const done = await AdminInvite.updateOne({ _id: inv._id, ...open }, revokeLink(), { session });
+    if (!done.matchedCount) throw conflict();
+  });
   res.json({ data: { ok: true } });
 });
 
-// ---------- change an admin ----------
-
-router.patch('/:id/role', async (req, res) => {
-  const target = await loadTarget(req);
-  notSelf(req, target, 'role');
-  const role = roleOf((req.body ?? {}).role);
-  const reason = reasonOf(req);
-  if (role === target.role) throw httpError(400, 'VALIDATION_ERROR', 'That is already this admin\'s role.');
-
-  const losesSuper = target.role === 'super_admin' && target.status === 'active';
-  if (losesSuper && (await activeSuperAdmins()) - 1 < MIN_SUPER_ADMINS) {
-    throw httpError(409, 'MIN_SUPER_ADMINS', `At least ${MIN_SUPER_ADMINS} active Super Admins must exist. Invite another Super Admin first.`);
+// ---------- changes to one account ----------
+async function keepTwoSupers(target, session) {
+  if (target.status !== 'active' || target.role !== 'super_admin') return;
+  const count = await Admin.countDocuments({ role: 'super_admin', status: 'active' }).session(session);
+  if (count <= MIN_SUPER_ADMINS) {
+    throw httpError(409, 'MIN_SUPER_ADMINS', 'At least two active Super Admins must remain. Invite another first.');
   }
+}
 
-  await auditLog({ req, action: 'role.change', targetType: 'admin', targetId: String(target._id), reason, before: { role: target.role }, after: { role }, strict: true });
-  const done = await Admin.updateOne({ _id: target._id, role: target.role }, { $set: { role } });
-  if (!done.modifiedCount) throw httpError(409, 'CONFLICT', 'This admin was changed by someone else. Reload and try again.');
-
-  // Two Super Admins demoted at the same moment could both pass the check above. Put this one back if so.
-  if (losesSuper && (await activeSuperAdmins()) < MIN_SUPER_ADMINS) {
-    await Admin.updateOne({ _id: target._id }, { $set: { role: 'super_admin' } });
-    throw httpError(409, 'MIN_SUPER_ADMINS', `At least ${MIN_SUPER_ADMINS} active Super Admins must exist.`);
-  }
-  res.json({ data: toAdmin({ ...target.toObject(), role }) });
-});
-
-router.post('/:id/deactivate', async (req, res) => {
-  const target = await loadTarget(req);
-  notSelf(req, target);
-  const reason = reasonOf(req);
-  if (target.status !== 'active') throw httpError(409, 'CONFLICT', 'This admin is already deactivated.');
-  if (target.role === 'super_admin' && (await activeSuperAdmins()) - 1 < MIN_SUPER_ADMINS) {
-    throw httpError(409, 'MIN_SUPER_ADMINS', `At least ${MIN_SUPER_ADMINS} active Super Admins must exist. Invite another Super Admin first.`);
-  }
-
-  await auditLog({ req, action: 'admin.deactivate', targetType: 'admin', targetId: String(target._id), reason, before: { status: 'active' }, after: { status: 'deactivated' }, strict: true });
-  await Admin.updateOne({ _id: target._id }, { $set: { status: 'deactivated', trustedDevices: [] } });
-  await revokeSessions(target._id);
-  if (target.role === 'super_admin' && (await activeSuperAdmins()) < MIN_SUPER_ADMINS) {
-    await Admin.updateOne({ _id: target._id }, { $set: { status: 'active' } });
-    throw httpError(409, 'MIN_SUPER_ADMINS', `At least ${MIN_SUPER_ADMINS} active Super Admins must exist.`);
-  }
-  res.json({ data: toAdmin({ ...target.toObject(), status: 'deactivated' }) });
-});
-
-router.post('/:id/reactivate', async (req, res) => {
-  const target = await loadTarget(req);
-  notSelf(req, target);
-  const reason = reasonOf(req);
-  if (target.status === 'active') throw httpError(409, 'CONFLICT', 'This admin is already active.');
-  await auditLog({ req, action: 'admin.reactivate', targetType: 'admin', targetId: String(target._id), reason, before: { status: target.status }, after: { status: 'active' }, strict: true });
-  await Admin.updateOne({ _id: target._id }, { $set: { status: 'active', failedAttempts: 0 }, $unset: { lockedUntil: 1 } });
-  res.json({ data: toAdmin({ ...target.toObject(), status: 'active' }) });
-});
-
-router.post('/:id/force-signout', async (req, res) => {
-  const target = await loadTarget(req);
-  notSelf(req, target);
-  const reason = reasonOf(req);
-  await auditLog({ req, action: 'admin.force_signout', targetType: 'admin', targetId: String(target._id), reason, strict: true });
-  const r = await revokeSessions(target._id);
-  res.json({ data: { ok: true, signedOut: r.modifiedCount ?? 0 } });
-});
-
-router.post('/:id/reset-2fa', async (req, res) => {
-  const target = await loadTarget(req);
-  notSelf(req, target);
-  const reason = reasonOf(req);
-  if (target.status !== 'active') throw httpError(409, 'CONFLICT', 'Reactivate this admin first.');
-
-  await auditLog({ req, action: 'admin.reset_2fa', targetType: 'admin', targetId: String(target._id), reason, strict: true });
-  await Admin.updateOne(
-    { _id: target._id },
-    {
-      $set: { 'twoFactor.enabled': false, 'twoFactor.backupCodes': [], trustedDevices: [] },
-      $unset: { 'twoFactor.secret': 1, 'twoFactor.pendingSecret': 1, 'twoFactor.pendingExpires': 1, lastTotpStep: 1, challengeHash: 1 },
-    }
+async function saveChange(target, update, session) {
+  const done = await Admin.updateOne(
+    { _id: target._id, role: target.role, status: target.status },
+    update, { session, runValidators: true }
   );
-  await revokeSessions(target._id);
-  await AdminInvite.updateMany({ kind: 'reset_2fa', adminId: String(target._id), usedAt: null, revokedAt: null }, { $set: { revokedAt: new Date() } });
-  const { invite, devLink } = await createAndSendInvite({ kind: 'reset_2fa', email: target.email, name: target.name, adminId: String(target._id), invitedBy: { id: req.user.id, name: req.user.name } });
-  res.json({ data: { ok: true, expiresAt: invite.expiresAt, ...(devLink && { devLink }) } });
-});
+  if (!done.matchedCount) throw conflict();
+}
 
+function revokeSessions(adminId, session) {
+  return Session.updateMany({ adminId, revokedAt: null }, { $set: { revokedAt: new Date() } }, { session });
+}
+
+function modify(action) {
+  return async (req, res) => {
+    const data = await adminChange(req, async (session, issue) => {
+      const target = await loadTarget(req, session);
+      notSelf(req, target, action);
+      const reason = reasonOf(req);
+      const id = String(target._id);
+      const snapshot = toAdmin(target);
+      const audit = (name, details) => record(req, session, name, 'admin', id, { reason, ...details });
+
+      if (action === 'role') {
+        const role = roleOf(req.body.role);
+        if (role === target.role) throw httpError(400, 'VALIDATION_ERROR', 'That is already this admin’s role.');
+        await keepTwoSupers(target, session);
+        await audit('role.change', { before: { role: target.role }, after: { role } });
+        await saveChange(target, { $set: { role } }, session);
+        return { ...snapshot, role };
+      }
+
+      if (action === 'reactivate') {
+        if (target.status === 'active') throw conflict();
+        await audit('admin.reactivate', { before: { status: target.status }, after: { status: 'active' } });
+        await saveChange(target, { $set: { status: 'active', failedAttempts: 0 }, $unset: { lockedUntil: 1 } }, session);
+        return { ...snapshot, status: 'active' };
+      }
+
+      if (action === 'force-signout') {
+        await audit('admin.force_signout');
+        const result = await revokeSessions(id, session);
+        return { ok: true, signedOut: result.modifiedCount ?? 0 };
+      }
+
+      if (target.status !== 'active') throw httpError(409, 'CONFLICT', 'Reactivate this admin first.');
+      const resetLinks = { kind: 'reset_2fa', adminId: id, ...open };
+      if (action === 'deactivate') {
+        await keepTwoSupers(target, session);
+        await audit('admin.deactivate', { before: { status: 'active' }, after: { status: 'deactivated' } });
+        await saveChange(target, {
+          $set: { status: 'deactivated', trustedDevices: [] },
+          $unset: { challengeHash: 1, resetHash: 1, resetExpires: 1 },
+        }, session);
+        await revokeSessions(id, session);
+        await AdminInvite.updateMany(resetLinks, revokeLink(), { session });
+        return { ...snapshot, status: 'deactivated' };
+      }
+
+      if (action !== 'reset-2fa') throw httpError(400, 'VALIDATION_ERROR', 'Unknown action.');
+      await audit('admin.reset_2fa');
+      await saveChange(target, {
+        $set: { 'twoFactor.enabled': false, 'twoFactor.backupCodes': [], trustedDevices: [] },
+        $unset: {
+          'twoFactor.secret': 1, 'twoFactor.pendingSecret': 1, 'twoFactor.pendingExpires': 1,
+          lastTotpStep: 1, challengeHash: 1, resetHash: 1, resetExpires: 1,
+        },
+      }, session);
+      await revokeSessions(id, session);
+      await AdminInvite.updateMany(resetLinks, revokeLink(), { session });
+      const { invite, devLink } = await issue({
+        kind: 'reset_2fa', adminId: id, email: target.email, name: target.name,
+      });
+      return { ok: true, expiresAt: invite.expiresAt, ...(devLink && { devLink }) };
+    });
+    res.json({ data });
+  };
+}
+
+router.patch('/:id/role', modify('role'));
+for (const action of ['deactivate', 'reactivate', 'force-signout', 'reset-2fa']) {
+  router.post('/:id/' + action, modify(action));
+}
+router.use(adminError);
 export default router;
