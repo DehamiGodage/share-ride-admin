@@ -170,6 +170,12 @@ export function toRideListItem(r, anonymised = false) {
   };
 }
 
+function trackingGapSeconds(ride, now) {
+  const lastUpdate = new Date(ride.tracking?.lastUpdateAt ?? ride.departureAt ?? now).getTime();
+  const currentGap = Number.isFinite(lastUpdate) ? Math.max(0, Math.floor((now - lastUpdate) / 1000)) : 0;
+  return Math.max(ride.tracking?.lastGapSeconds ?? 0, currentGap);
+}
+
 export function computeIntegrityIssues(ride, segmentSeats, bookings, now = Date.now()) {
   const issues = [];
   if (segmentSeats.some((s) => s.bookedSeats > s.totalSeats)) {
@@ -179,14 +185,14 @@ export function computeIntegrityIssues(ride, segmentSeats, bookings, now = Date.
       message: 'One or more segments have more booked seats than vehicle capacity (NFR-03).',
     });
   }
-  if (bookings.some((b) => b.status === 'requested' && b.expiresAt && new Date(b.expiresAt).getTime() < now)) {
+  if (bookings.some((b) => b.status === 'requested' && b.expiresAt && new Date(b.expiresAt).getTime() <= now)) {
     issues.push({
       code: 'EXPIRED_REQUEST_STALE',
       severity: 'medium',
       message: 'A pending request passed its expiry timestamp without transitioning to Expired (BR-10).',
     });
   }
-  const gapSec = ride.tracking?.lastGapSeconds ?? 0;
+  const gapSec = trackingGapSeconds(ride, now);
   if (ride.status === 'in_progress' && gapSec > 60) {
     issues.push({
       code: 'TRACKING_GAP',
@@ -328,8 +334,8 @@ async function buildRideDetail(ride, anonymised = false, now = Date.now()) {
     tracking: {
       updatesCount: ride.tracking?.updatesCount ?? 0,
       lastUpdateAt: ride.tracking?.lastUpdateAt ?? null,
-      gapOver60s: ride.status === 'in_progress' && (ride.tracking?.lastGapSeconds ?? 0) > 60,
-      lastGapSeconds: ride.tracking?.lastGapSeconds ?? 0,
+      gapOver60s: ride.status === 'in_progress' && trackingGapSeconds(ride, now) > 60,
+      lastGapSeconds: trackingGapSeconds(ride, now),
     },
     integrityIssues,
     linkedRatings: ride.linkedRatings || [],
