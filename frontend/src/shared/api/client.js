@@ -201,6 +201,7 @@ export async function request(
     params,
     auth = true,
     retry = true,
+    responseType = 'json',
   } = {}
 ) {
   const generation = getSessionGeneration();
@@ -271,6 +272,7 @@ export async function request(
       params,
       auth,
       retry: false,
+      responseType,
     });
   }
 
@@ -284,7 +286,7 @@ export async function request(
     expireSession(generation);
   }
 
-  const data = await parseResponse(response);
+  const data = response.ok && responseType === 'blob' ? await response.blob() : await parseResponse(response);
 
   if (!response.ok) {
     throw toError(response, data);

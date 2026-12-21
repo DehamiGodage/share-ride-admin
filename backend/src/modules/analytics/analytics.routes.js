@@ -4,6 +4,7 @@ import { httpError } from '../../core/httpError.js';
 import { User } from '../users/users.model.js';
 import { Booking, Ride } from '../rides/rides.model.js';
 import { parseDate } from '../rides/rides.routes.js';
+import { reportCsv, reportPdf } from './reportExport.js';
 
 const router = express.Router();
 
@@ -368,11 +369,15 @@ router.get('/:tab', requirePermission('analytics', 'view'), async (req, res, nex
     const data = await loadAnalyticsTab(tab, opts);
 
     if (req.query.format === 'csv') {
-      const rows = (data.kpis || []).map((k) => `"${String(k.label).replace(/"/g, '""')}","${String(k.value).replace(/"/g, '""')}"`);
-      res.set('Content-Type', 'text/csv; charset=utf-8');
-      res.set('Content-Disposition', `attachment; filename="analytics-${tab}.csv"`);
-      return res.send(`Metric,Value\n${rows.join('\n')}`);
+      res.type('text/csv').attachment(`analytics-${tab}.csv`);
+      return res.send(reportCsv(data));
     }
+    if (req.query.format === 'pdf') {
+      const pdf = await reportPdf(data, tab, opts);
+      res.type('application/pdf').attachment(`analytics-${tab}.pdf`);
+      return res.send(pdf);
+    }
+    if (req.query.format && req.query.format !== 'json') throw httpError(400, 'VALIDATION_ERROR', 'Unknown export format');
 
     return res.json({ data });
   } catch (err) {

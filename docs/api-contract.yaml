@@ -1562,6 +1562,9 @@ paths:
         - { name: tab, in: path, required: true, schema: { type: string, enum: [growth, supply, demand, marketplace, quality, geography, fares] } }
         - { name: from, in: query, schema: { type: string, format: date } }
         - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: compare, in: query, schema: { type: boolean } }
+        - { name: route, in: query, schema: { type: string } }
+        - { name: city, in: query, schema: { type: string } }
         - { name: format, in: query, schema: { type: string, enum: [json, csv, pdf] } }
       responses:
         '200': { $ref: '#/components/responses/Object' }

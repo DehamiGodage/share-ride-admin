@@ -222,6 +222,18 @@ export const analyticsHandlers = [
     const route = p.get('route') || '';
     const city = p.get('city') || '';
     const data = buildTabData(params.tab, { compare, route, city });
+    if (p.get('format') === 'csv') {
+      const rows = [['Section', 'Metric', 'Value']];
+      for (const [section, value] of Object.entries(data)) {
+        if (Array.isArray(value)) for (const item of value) for (const [key, metric] of Object.entries(item)) {
+          if (key !== 'label' && !Array.isArray(metric)) rows.push([section, `${item.label || item.route || ''} ${key}`, metric]);
+        }
+        else if (value?.series) for (const series of value.series) value.labels.forEach((label, i) => rows.push([section, `${label} ${series.name}`, series.data[i]]));
+        else if (value?.values) value.rows.forEach((row, ri) => value.cols.forEach((col, ci) => rows.push([section, `${row} / ${col}`, value.values[ri][ci]])));
+      }
+      const csv = rows.map(row => row.map(v => `"${String(v ?? '<5').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+      return new HttpResponse(csv, { headers: { 'Content-Type': 'text/csv' } });
+    }
     return HttpResponse.json({ data });
   }),
 ];
