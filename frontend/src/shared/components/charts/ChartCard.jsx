@@ -3,8 +3,9 @@ import { Download, Table } from 'lucide-react';
 import './charts.css';
 
 function escapeCsv(v) {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  let s = String(v ?? '');
+  if (typeof v === 'string' && /^[=+@\-\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 function downloadCsv(filename, columns, rows) {
