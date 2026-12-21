@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
@@ -147,10 +148,11 @@ describe('GET /admin/rides/:id & actions', () => {
   it('cancels a published ride and updates bookings', async () => {
     fakeFindOne(Ride, sampleRide);
     vi.spyOn(Ride, 'findOneAndUpdate').mockResolvedValue({ ...sampleRide, status: 'cancelled', cancellationReason: 'Safety concern' });
-    vi.spyOn(Booking, 'updateMany').mockResolvedValue({ modifiedCount: 1 });
+    vi.spyOn(mongoose.connection, 'transaction').mockImplementation(work => work({}));
     fakeOrderedFind(RideStop, []);
     fakeOrderedFind(SegmentSeat, []);
-    fakeOrderedFind(Booking, []);
+    const bookingChain = fakeOrderedFind(Booking, []);
+    bookingChain.session = vi.fn().mockReturnValue(bookingChain);
 
     const res = await request(app).post('/admin/rides/R-5501/cancel').send({ reason: 'Safety concern reported' });
     expect(res.status).toBe(200);

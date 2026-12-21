@@ -2,8 +2,8 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { requirePermission } from '../../core/permissions.js';
 import { httpError } from '../../core/httpError.js';
-import { auditLog } from '../../core/audit.js';
-import { Booking, Ride, SegmentSeat } from './rides.model.js';
+import { auditCancellation, cancelBooking, cancellationTransaction } from './cancellation.js';
+import { Booking } from './rides.model.js';
 import { parseDate, parsePaging, readReason } from './rides.routes.js';
 
 const router = express.Router();
@@ -213,54 +213,14 @@ router.post('/:id/force-cancel', requirePermission('rides_bookings', 'full'), as
       throw httpError(409, 'CONFLICT', `Booking is already ${before.status} and cannot be force-cancelled.`);
     }
 
-    const now = new Date();
-    const after = await Booking.findOneAndUpdate(
-      { _id: before._id, status: { $in: ['requested', 'accepted', 'picked_up'] } },
-      {
-        $set: {
-          status: 'cancelled',
-          cancelledBy: 'admin',
-          cancellationReason: reason,
-        },
-        $inc: { version: 1 },
-        $push: {
-          timeline: {
-            id: `tl-fc-${Date.now()}`,
-            title: 'Force cancelled by admin',
-            by: req.user.name,
-            at: now,
-            note: reason,
-          },
-        },
-      },
-      { returnDocument: 'after', lean: true }
-    );
-    if (!after) {
-      throw httpError(409, 'CONFLICT', 'Booking changed state before force cancel could complete.');
-    }
-
-    // Release seats on ride and segments if previously counted as accepted/picked_up
-    if (before.status === 'accepted' || before.status === 'picked_up') {
-      await Promise.all([
-        Ride.updateOne(
-          { _id: before.rideId, seatsBooked: { $gte: before.seats } },
-          { $inc: { seatsBooked: -before.seats } }
-        ),
-        SegmentSeat.updateMany(
-          { rideId: before.rideId, bookedSeats: { $gte: before.seats } },
-          { $inc: { bookedSeats: -before.seats, freeSeats: before.seats } }
-        ),
-      ]);
-    }
-
-    await auditLog({
-      req,
-      action: 'booking.force_cancel',
-      targetType: 'booking',
-      targetId: after.bookingCode || String(after._id),
-      reason,
-      before: { status: before.status },
-      after: { status: 'cancelled', cancelledBy: 'admin' },
+    const after = await cancellationTransaction(async (session) => {
+      const updated = await cancelBooking(before, reason, req, session, new Date());
+      await auditCancellation(req, session, {
+        action: 'booking.force_cancel', targetType: 'booking',
+        targetId: updated.bookingCode || String(updated._id), reason,
+        before: { status: before.status }, after: { status: 'cancelled', cancelledBy: 'admin' },
+      });
+      return updated;
     });
 
     res.json({ data: toBookingDetail(after, false) });

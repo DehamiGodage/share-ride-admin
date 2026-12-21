@@ -416,7 +416,7 @@ export default function BookingsPage() {
       <ConfirmDialog
         open={Boolean(cancelTarget)}
         title={`Force cancel booking ${cancelTarget?.id ?? ''}`}
-        message="Force cancel is the only admin override for a booking. This releases the occupied segments, notifies the passenger and driver, and writes an audit entry."
+        message="Force cancel is the only admin override for a booking. This releases the occupied segments, queues notifications for the passenger and driver, and writes an audit entry."
         confirmLabel="Force cancel"
         danger
         requireReason

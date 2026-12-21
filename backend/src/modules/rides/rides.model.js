@@ -157,7 +157,7 @@ const bookingSchema = new Schema(
     cancellationReason: { type: String, default: null },
     pinConfirmed: { type: Boolean, default: false },
     timeline: [{ id: String, title: String, by: String, at: Date, note: String }],
-    notificationsSent: [{ id: String, event: String, channel: String, status: String, at: Date }],
+    notificationsSent: [{ id: String, recipientId: String, event: String, channel: String, status: String, at: Date }],
     version: { type: Number, default: 0 },
   },
   { timestamps: true, collection: 'bookings' }

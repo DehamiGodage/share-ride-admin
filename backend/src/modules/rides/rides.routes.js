@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { requirePermission } from '../../core/permissions.js';
 import { httpError } from '../../core/httpError.js';
 import { auditLog } from '../../core/audit.js';
+import { auditCancellation, cancelBooking, cancellationTransaction } from './cancellation.js';
 import { Booking, Ride, RideStop, SegmentSeat } from './rides.model.js';
 
 const router = express.Router();
@@ -436,56 +437,26 @@ router.post('/:id/cancel', requirePermission('rides_bookings', 'full'), async (r
       throw httpError(409, 'CONFLICT', 'Only Published or In Progress rides can be cancelled.');
     }
 
-    const now = new Date();
-    const after = await Ride.findOneAndUpdate(
-      { _id: before._id, status: { $in: ['published', 'in_progress'] } },
-      {
-        $set: { status: 'cancelled', cancellationReason: reason },
-        $inc: { version: 1 },
-        $push: {
-          timeline: {
-            id: `tl-${Date.now()}`,
-            title: 'Ride cancelled by admin (accepted passengers notified)',
-            by: req.user.name,
-            at: now,
-            note: reason,
-          },
-        },
-      },
-      { returnDocument: 'after', lean: true }
-    );
-    if (!after) {
-      throw httpError(409, 'CONFLICT', 'Ride status changed before cancellation could complete.');
-    }
-
-    await Booking.updateMany(
-      { rideId: before._id, status: { $in: ['requested', 'accepted'] } },
-      {
-        $set: {
-          status: 'cancelled',
-          cancelledBy: 'admin',
-          cancellationReason: `Ride cancelled by admin: ${reason}`,
-        },
-        $push: {
-          timeline: {
-            id: `bk-tl-${Date.now()}`,
-            title: 'Booking cancelled (ride cancelled by admin)',
-            by: req.user.name,
-            at: now,
-            note: reason,
-          },
-        },
+    const after = await cancellationTransaction(async (session) => {
+      const now = new Date();
+      const updated = await Ride.findOneAndUpdate(
+        { _id: before._id, status: before.status },
+        {
+          $set: { status: 'cancelled', cancellationReason: reason },
+          $inc: { version: 1 },
+          $push: { timeline: { id: `tl-${now.getTime()}`, title: 'Ride cancelled by admin', by: req.user.name, at: now, note: reason } },
+        }, { session, returnDocument: 'after', lean: true },
+      );
+      if (!updated) throw httpError(409, 'CONFLICT', 'Ride status changed before cancellation could complete.');
+      const active = await Booking.find({ rideId: before._id, status: { $in: ['requested', 'accepted', 'picked_up'] } }).session(session).lean();
+      for (const booking of active) {
+        await cancelBooking(booking, `Ride cancelled by admin: ${reason}`, req, session, now);
       }
-    );
-
-    await auditLog({
-      req,
-      action: 'ride.cancel',
-      targetType: 'ride',
-      targetId: after.rideCode || String(after._id),
-      reason,
-      before: { status: before.status },
-      after: { status: 'cancelled' },
+      await auditCancellation(req, session, {
+        action: 'ride.cancel', targetType: 'ride', targetId: updated.rideCode || String(updated._id),
+        reason, before: { status: before.status }, after: { status: 'cancelled' },
+      });
+      return { ...updated, seatsBooked: updated.seatsBooked - active.filter(b => ['accepted', 'picked_up'].includes(b.status)).reduce((sum, b) => sum + b.seats, 0) };
     });
 
     const detail = await buildRideDetail(after, false);

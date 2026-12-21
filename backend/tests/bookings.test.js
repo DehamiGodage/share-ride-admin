@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
@@ -93,6 +94,8 @@ describe('POST /admin/bookings/:id/force-cancel', () => {
       cancelledBy: 'admin',
       cancellationReason: 'Safety hold',
     });
+    vi.spyOn(mongoose.connection, 'transaction').mockImplementation(work => work({}));
+    vi.spyOn(SegmentSeat, 'find').mockReturnValue({ session: vi.fn().mockReturnValue({ lean: vi.fn().mockResolvedValue(sampleBooking.segments.map((segmentId, i) => ({ _id: String(i), segmentId }))) }) });
     const rideUpdate = vi.spyOn(Ride, 'updateOne').mockResolvedValue({ modifiedCount: 1 });
     const segUpdate = vi.spyOn(SegmentSeat, 'updateMany').mockResolvedValue({ modifiedCount: 2 });
 
@@ -101,6 +104,6 @@ describe('POST /admin/bookings/:id/force-cancel', () => {
     expect(res.body.data.status).toBe('cancelled');
     expect(res.body.data.cancelledBy).toBe('admin');
     expect(rideUpdate).toHaveBeenCalled();
-    expect(segUpdate).toHaveBeenCalled();
+    expect(segUpdate).toHaveBeenCalledWith(expect.objectContaining({ _id: { $in: ['0', '1'] } }), expect.anything(), expect.anything());
   });
 });
