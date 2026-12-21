@@ -51,17 +51,20 @@ export function buildBookingFilter(query, { includeTab = true, anonymised = fals
   if (from) parts.push({ requestedAt: { $gte: from } });
   if (to) parts.push({ requestedAt: { $lte: new Date(to.getTime() + DAY - 1) } });
 
-  if (query.seatsMin !== undefined && query.seatsMin !== '') {
-    parts.push({ seats: { $gte: Number(query.seatsMin) } });
-  }
-  if (query.seatsMax !== undefined && query.seatsMax !== '') {
-    parts.push({ seats: { $lte: Number(query.seatsMax) } });
-  }
-  if (query.fareMin !== undefined && query.fareMin !== '') {
-    parts.push({ fareTotal: { $gte: Number(query.fareMin) } });
-  }
-  if (query.fareMax !== undefined && query.fareMax !== '') {
-    parts.push({ fareTotal: { $lte: Number(query.fareMax) } });
+  for (const [field, minKey, maxKey] of [
+    ['seats', 'seatsMin', 'seatsMax'], ['fareTotal', 'fareMin', 'fareMax'],
+  ]) {
+    const bounds = {};
+    for (const [key, operator] of [[minKey, '$gte'], [maxKey, '$lte']]) {
+      if (query[key] === undefined || query[key] === '') continue;
+      const value = Number(query[key]);
+      if (!Number.isFinite(value) || value < 0 || (field === 'seats' && !Number.isInteger(value))) {
+        throw httpError(400, 'VALIDATION_ERROR', `${key} must be a valid non-negative number`);
+      }
+      bounds[operator] = value;
+    }
+    if (bounds.$gte > bounds.$lte) throw httpError(400, 'VALIDATION_ERROR', `${minKey} must be on or below ${maxKey}`);
+    if (Object.keys(bounds).length) parts.push({ [field]: bounds });
   }
 
   if (query.expiringWithinMinutes !== undefined && query.expiringWithinMinutes !== '') {
@@ -72,7 +75,7 @@ export function buildBookingFilter(query, { includeTab = true, anonymised = fals
     const now = new Date();
     parts.push({
       status: 'requested',
-      expiresAt: { $ne: null, $lte: new Date(now.getTime() + mins * 60 * 1000) },
+      expiresAt: { $gt: now, $lte: new Date(now.getTime() + mins * 60 * 1000) },
     });
   }
 
