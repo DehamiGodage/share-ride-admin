@@ -19,7 +19,7 @@ export const DEV_BYPASS =
 
 // Standard API error format.
 export class ApiError extends Error {
-  constructor(status, code, message, details) {
+  constructor(status, code, message, details, errorId) {
     super(message);
 
     this.name = 'ApiError';

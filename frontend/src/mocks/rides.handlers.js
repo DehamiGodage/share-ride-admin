@@ -41,7 +41,7 @@ function toRideDetail(r, analyst = false) {
     driver: analyst ? { id: b.driver.id, name: `Driver ${b.driver.id}` } : b.driver,
   }));
 
-  const bgExpires = MOCK_BREAK_GLASS.get(r.id);
+  const bgExpires = MOCK_BREAK_GLASS.get(`${role}:${r.id}`);
   const breakGlassActive = Boolean(bgExpires && bgExpires > Date.now());
   const exactAllowed = r.tracking.hasSos || r.linkedReports.some((rep) => rep.status === 'open') || breakGlassActive;
 
@@ -360,12 +360,11 @@ export const ridesHandlers = [
       return true;
     });
 
-    const data = activeRides
+    const data = (countsOnly ? [] : activeRides)
       .map((r) => {
-        const bgExpires = MOCK_BREAK_GLASS.get(r.id);
+        const bgExpires = MOCK_BREAK_GLASS.get(`${role}:${r.id}`);
         const breakGlassActive = Boolean(bgExpires && bgExpires > Date.now());
-        const hasOpenReport = r.linkedReports.some((rep) => rep.status === 'open');
-        const exact = !countsOnly && (r.tracking.hasSos || hasOpenReport || breakGlassActive);
+        const exact = !countsOnly && (r.tracking.hasSos || breakGlassActive);
         const pos = exact ? r.tracking.exactPosition : r.tracking.approxPosition;
         const lastUpdateAgeSec = r.tracking.lastUpdateAt
           ? Math.max(1, Math.round((Date.now() - Date.parse(r.tracking.lastUpdateAt)) / 1000))
@@ -419,6 +418,8 @@ export const ridesHandlers = [
 
   // POST /admin/live/:rideId/break-glass (P13)
   http.post(`${API}/admin/live/:rideId/break-glass`, async ({ params, request }) => {
+    const role = request.headers.get('x-dev-role') || 'super_admin';
+    if (!['super_admin', 'safety'].includes(role)) return fail(403, 'FORBIDDEN', 'Access denied');
     const ride = MOCK_RIDES.find((r) => r.id === params.rideId);
     if (!ride) return fail(404, 'NOT_FOUND', 'Ride not found');
     const body = await request.json();
@@ -426,7 +427,7 @@ export const ridesHandlers = [
     if (reason.length < 5) return fail(400, 'VALIDATION_ERROR', 'A written reason of at least 5 characters is required.');
 
     const expiresAt = Date.now() + 15 * 60 * 1000;
-    MOCK_BREAK_GLASS.set(ride.id, expiresAt);
+    MOCK_BREAK_GLASS.set(`${role}:${ride.id}`, expiresAt);
     return HttpResponse.json({
       data: {
         rideId: ride.id,

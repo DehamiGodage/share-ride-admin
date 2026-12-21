@@ -44,7 +44,7 @@ const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
 export default function LiveMonitoringPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialRideId = searchParams.get('rideId');
-  const { permissions, can } = useAuth();
+  const { permissions, can, role, devBypass } = useAuth();
   const toast = useToast();
 
   const canFullMap = can('live_map', 'full');
@@ -53,7 +53,7 @@ export default function LiveMonitoringPage() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const requestKey = `${filter}#${attempt}`;
+  const requestKey = `${role}:${filter}#${attempt}`;
   const [snapshot, setSnapshot] = useState({
     key: null,
     rides: [],
@@ -106,39 +106,49 @@ export default function LiveMonitoringPage() {
     }
 
     let ws;
-    try {
-      const wsBase = API_BASE.replace(/^http/, 'ws');
+    let reconnect;
+    let closed = false;
+    function connect() {
+      if (closed) return;
+      const url = new URL('/admin/live', API_BASE.replace(/^http/, 'ws'));
       const token = getAccessToken();
-      const url = token ? `${wsBase}/admin/live?token=${encodeURIComponent(token)}` : `${wsBase}/admin/live`;
-      ws = new WebSocket(url);
-      ws.onopen = () => setConnMode('ws');
-      ws.onmessage = (evt) => {
-        try {
-          const msg = JSON.parse(evt.data);
-          if (msg.type === 'live.snapshot' && Array.isArray(msg.data)) {
-            setSnapshot((prev) => ({
-              ...prev,
-              rides: msg.data,
-              counts: msg.counts || prev.counts,
-              error: null,
-              updatedAt: new Date().toISOString(),
-            }));
-          }
-        } catch {
-          // ignore non-JSON frames
-        }
-      };
-      ws.onerror = () => setConnMode('polling');
-      ws.onclose = () => setConnMode('polling');
-    } catch {
-      // keep polling fallback
+      if (token) url.searchParams.set('token', token);
+      else if (devBypass) url.searchParams.set('role', role);
+      try {
+        ws = new WebSocket(url);
+        ws.onopen = () => { if (!closed) setConnMode('ws'); };
+        ws.onmessage = (evt) => {
+          if (closed) return;
+          try {
+            const msg = JSON.parse(evt.data);
+            if (msg.type === 'live.snapshot' && Array.isArray(msg.data)) {
+              setSnapshot((prev) => ({
+                ...prev, rides: msg.data, counts: msg.counts || prev.counts,
+                error: null, updatedAt: new Date().toISOString(),
+              }));
+            }
+          } catch { /* Ignore invalid frames. */ }
+        };
+        ws.onerror = () => ws.close();
+        ws.onclose = () => {
+          if (closed) return;
+          setConnMode('polling');
+          refresh();
+          reconnect = setTimeout(connect, 8000);
+        };
+      } catch {
+        setConnMode('polling');
+        reconnect = setTimeout(connect, 8000);
+      }
     }
-
+    connect();
     return () => {
+      closed = true;
       clearInterval(poll);
+      clearTimeout(reconnect);
       if (ws) ws.close();
     };
-  }, [refresh]);
+  }, [refresh, role, devBypass]);
 
   const visibleRides = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -396,7 +406,7 @@ export default function LiveMonitoringPage() {
           </div>
 
           {/* ---------- Right (30%): Priority-Sorted Ride List ---------- */}
-          <aside className="live__list" aria-label="Rides in progress">
+          {!countsOnly && <aside className="live__list" aria-label="Rides in progress">
             <div className="live__list-head">
               <span><Radio size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} aria-hidden="true" />In progress ({visibleRides.length})</span>
               <span className="live__sub">Priority order</span>
@@ -428,7 +438,7 @@ export default function LiveMonitoringPage() {
                 );
               })}
             </ul>
-          </aside>
+          </aside>}
         </div>
       )}
 
