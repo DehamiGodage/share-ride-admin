@@ -289,7 +289,7 @@ export const ridesHandlers = [
         const mins = Number(p.get('expiringWithinMinutes'));
         if (!b.expiresAt || b.status !== 'requested') return false;
         const diffMin = (Date.parse(b.expiresAt) - Date.now()) / 60000;
-        if (diffMin > mins) return false;
+        if (diffMin <= 0 || diffMin > mins) return false;
       }
       return true;
     });

@@ -1114,6 +1114,7 @@ paths:
     get:
       tags: [Live]
       summary: Rides in progress with approximate positions (about 1 km). Real-time updates arrive on WebSocket /admin/live.
+      description: Counts-only roles receive an empty data array and aggregate counts in meta.counts. Exact coordinates require active SOS or an unexpired break-glass grant.
       x-page: P13
       x-permission: live_map:view
       parameters:
@@ -1123,7 +1124,7 @@ paths:
   /admin/live/{rideId}/break-glass:
     post:
       tags: [Live]
-      summary: Exact position for 15 minutes. Needs a reason and writes live.break_glass to the audit log.
+      summary: Exact position for an active ride for 15 minutes. Needs a reason and writes live.break_glass to the audit log.
       x-page: P13
       x-permission: live_map:full
       parameters: [{ name: rideId, in: path, required: true, schema: { type: string } }]
@@ -1567,7 +1568,15 @@ paths:
         - { name: city, in: query, schema: { type: string } }
         - { name: format, in: query, schema: { type: string, enum: [json, csv, pdf] } }
       responses:
-        '200': { $ref: '#/components/responses/Object' }
+        '200':
+          description: Privacy-safe analytics data or a report download.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object } } }
+            text/csv:
+              schema: { type: string }
+            application/pdf:
+              schema: { type: string, format: binary }
 
   # ---------------- P22 Audit log ----------------
   /admin/audit:

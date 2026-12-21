@@ -181,6 +181,7 @@ async function main() {
       bkNum += 1;
       const p = PASSENGERS[i % PASSENGERS.length];
       const bkStatus = status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled' : status === 'in_progress' ? 'picked_up' : 'requested';
+      const requestedAt = bkStatus === 'requested' ? new Date(now - 10 * 1000) : new Date(departureAt.getTime() - 2 * HOUR);
       await Booking.create({
         bookingCode: `BK-${bkNum}`,
         rideId: rideDoc._id,
@@ -206,8 +207,8 @@ async function main() {
         },
         mode: i % 3 === 0 ? 'instant_join' : 'advance',
         status: bkStatus,
-        requestedAt: new Date(departureAt.getTime() - 2 * HOUR),
-        expiresAt: bkStatus === 'requested' ? new Date(now + 2 * MIN) : null,
+        requestedAt,
+        expiresAt: bkStatus === 'requested' ? new Date(requestedAt.getTime() + (i % 3 === 0 ? 2 : 30) * MIN) : null,
         cancelledBy: bkStatus === 'cancelled' ? 'driver' : null,
         cancellationReason: bkStatus === 'cancelled' ? 'Vehicle maintenance' : null,
         pinConfirmed: bkStatus === 'picked_up' || bkStatus === 'completed',
