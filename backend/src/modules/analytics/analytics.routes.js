@@ -307,15 +307,47 @@ export async function buildAnalyticsTab(tab, opts) {
   return current;
 }
 
+const REFRESH_MS = 15 * 60 * 1000;
+let scheduledSnapshot = null;
+
+export function startAnalyticsRefresh() {
+  let refreshing = false;
+  async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const opts = parseWindow({});
+      const entries = await Promise.all(VALID_TABS.map(async tab => [tab, await buildAnalyticsTab(tab, opts)]));
+      scheduledSnapshot = { key: `${dateKey(opts.from)}:${dateKey(opts.to)}`, updatedAt: new Date().toISOString(), tabs: Object.fromEntries(entries) };
+    } catch (error) {
+      console.warn('[analytics] Refresh failed:', error.message);
+    } finally {
+      refreshing = false;
+    }
+  }
+  const timer = setInterval(refresh, REFRESH_MS);
+  timer.unref();
+  void refresh();
+  return () => clearInterval(timer);
+}
+
+async function loadAnalyticsTab(tab, opts) {
+  const key = `${dateKey(opts.from)}:${dateKey(opts.to)}`;
+  if (!opts.route && !opts.city && !opts.compare && scheduledSnapshot?.key === key && Date.now() - Date.parse(scheduledSnapshot.updatedAt) <= REFRESH_MS) {
+    return scheduledSnapshot.tabs[tab];
+  }
+  return buildAnalyticsTab(tab, opts);
+}
+
 // GET /admin/analytics/overview (P03 + P21)
 router.get('/overview', requirePermission('analytics', 'view'), async (req, res, next) => {
   try {
     const opts = parseWindow(req.query);
     const [growth, supply, demand, marketplace] = await Promise.all([
-      buildAnalyticsTab('growth', opts),
-      buildAnalyticsTab('supply', opts),
-      buildAnalyticsTab('demand', opts),
-      buildAnalyticsTab('marketplace', opts),
+      loadAnalyticsTab('growth', opts),
+      loadAnalyticsTab('supply', opts),
+      loadAnalyticsTab('demand', opts),
+      loadAnalyticsTab('marketplace', opts),
     ]);
     res.json({
       data: { growth, supply, demand, marketplace, updatedAt: new Date().toISOString() },
@@ -333,7 +365,7 @@ router.get('/:tab', requirePermission('analytics', 'view'), async (req, res, nex
       throw httpError(400, 'VALIDATION_ERROR', `tab must be one of ${VALID_TABS.join(', ')}`);
     }
     const opts = parseWindow(req.query);
-    const data = await buildAnalyticsTab(tab, opts);
+    const data = await loadAnalyticsTab(tab, opts);
 
     if (req.query.format === 'csv') {
       const rows = (data.kpis || []).map((k) => `"${String(k.label).replace(/"/g, '""')}","${String(k.value).replace(/"/g, '""')}"`);
