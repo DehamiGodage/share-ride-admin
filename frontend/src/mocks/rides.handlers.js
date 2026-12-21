@@ -89,6 +89,27 @@ function toBookingListItem(b, analyst = false) {
   };
 }
 
+function cancelMockBooking(booking, reason, now) {
+  const ride = MOCK_RIDES.find(r => r.id === booking.rideId);
+  if (ride && ['accepted', 'picked_up'].includes(booking.status)) {
+    for (const segment of ride.segmentSeats) {
+      if (booking.mode === 'entire_ride' || booking.segments.includes(segment.segmentId) || booking.segments.includes(`${segment.from} → ${segment.to}`)) {
+        segment.bookedSeats = Math.max(0, segment.bookedSeats - booking.seats);
+        segment.freeSeats = segment.totalSeats - segment.bookedSeats;
+        segment.overbooked = segment.bookedSeats > segment.totalSeats;
+      }
+    }
+    ride.seatsBooked = Math.max(0, ...ride.segmentSeats.map(segment => segment.bookedSeats));
+  }
+  booking.status = 'cancelled';
+  booking.cancelledBy = 'admin';
+  booking.cancellationReason = reason;
+  booking.timeline.push({ id: `${booking.id}-cancel-${Date.now()}`, title: 'Booking cancelled by admin', by: 'Dev Admin', at: now, note: reason });
+  booking.notificationsSent = [...(booking.notificationsSent || []), ...[booking.passenger.id, booking.driver.id].map(id => ({ id: `${booking.id}-cancel-${id}`, event: 'booking.cancelled', channel: 'in_app', status: 'queued', at: now }))];
+}
+
+const canManageRides = request => ['super_admin', 'operations'].includes(request.headers.get('x-dev-role') || 'super_admin');
+
 const RIDE_TABS = ['published', 'in_progress', 'completed', 'cancelled', 'draft', 'all'];
 const BOOKING_TABS = ['all', 'requested', 'accepted', 'picked_up', 'completed', 'cancelled', 'expired', 'no_show'];
 
@@ -187,6 +208,7 @@ export const ridesHandlers = [
 
   // POST /admin/rides/:id/cancel (P10, P11)
   http.post(`${API}/admin/rides/:id/cancel`, async ({ params, request }) => {
+    if (!canManageRides(request)) return fail(403, 'FORBIDDEN', 'Access denied');
     const ride = MOCK_RIDES.find((r) => r.id === params.id);
     if (!ride) return fail(404, 'NOT_FOUND', 'Ride not found');
     if (ride.status !== 'published' && ride.status !== 'in_progress') {
@@ -201,23 +223,14 @@ export const ridesHandlers = [
     const nowIso = new Date().toISOString();
     ride.timeline.push({
       id: `${ride.id}-tl-cancel-${Date.now()}`,
-      title: 'Ride cancelled by admin (accepted passengers notified)',
+      title: 'Ride cancelled by admin',
       by: 'Dev Admin',
       at: nowIso,
       note: reason,
     });
-    MOCK_BOOKINGS.forEach((b) => {
-      if (b.rideId === ride.id && (b.status === 'accepted' || b.status === 'requested')) {
-        b.status = 'cancelled';
-        b.cancelledBy = 'admin';
-        b.cancellationReason = `Ride cancelled by admin: ${reason}`;
-        b.timeline.push({
-          id: `${b.id}-tl-rc-${Date.now()}`,
-          title: 'Booking cancelled (ride cancelled by admin)',
-          by: 'Dev Admin',
-          at: nowIso,
-          note: reason,
-        });
+    MOCK_BOOKINGS.forEach(b => {
+      if (b.rideId === ride.id && ['requested', 'accepted', 'picked_up'].includes(b.status)) {
+        cancelMockBooking(b, `Ride cancelled by admin: ${reason}`, nowIso);
       }
     });
 
@@ -226,6 +239,7 @@ export const ridesHandlers = [
 
   // POST /admin/rides/:id/flag (P10, P11)
   http.post(`${API}/admin/rides/:id/flag`, async ({ params, request }) => {
+    if (!canManageRides(request)) return fail(403, 'FORBIDDEN', 'Access denied');
     const ride = MOCK_RIDES.find((r) => r.id === params.id);
     if (!ride) return fail(404, 'NOT_FOUND', 'Ride not found');
     const body = await request.json();
@@ -321,6 +335,7 @@ export const ridesHandlers = [
 
   // POST /admin/bookings/:id/force-cancel (P12)
   http.post(`${API}/admin/bookings/:id/force-cancel`, async ({ params, request }) => {
+    if (!canManageRides(request)) return fail(403, 'FORBIDDEN', 'Access denied');
     const b = MOCK_BOOKINGS.find((item) => item.id === params.id);
     if (!b) return fail(404, 'NOT_FOUND', 'Booking not found');
     if (['completed', 'cancelled', 'expired', 'no_show'].includes(b.status)) {
@@ -330,16 +345,7 @@ export const ridesHandlers = [
     const reason = String(body?.reason || '').trim();
     if (reason.length < 5) return fail(400, 'VALIDATION_ERROR', 'A written reason of at least 5 characters is required.');
 
-    b.status = 'cancelled';
-    b.cancelledBy = 'admin';
-    b.cancellationReason = reason;
-    b.timeline.push({
-      id: `${b.id}-tl-fc-${Date.now()}`,
-      title: 'Force cancelled by admin',
-      by: 'Dev Admin',
-      at: new Date().toISOString(),
-      note: reason,
-    });
+    cancelMockBooking(b, reason, new Date().toISOString());
     return HttpResponse.json({ data: b });
   }),
 

@@ -95,7 +95,7 @@ describe('POST /admin/bookings/:id/force-cancel', () => {
       cancellationReason: 'Safety hold',
     });
     vi.spyOn(mongoose.connection, 'transaction').mockImplementation(work => work({}));
-    vi.spyOn(SegmentSeat, 'find').mockReturnValue({ session: vi.fn().mockReturnValue({ lean: vi.fn().mockResolvedValue(sampleBooking.segments.map((segmentId, i) => ({ _id: String(i), segmentId }))) }) });
+    vi.spyOn(SegmentSeat, 'find').mockReturnValue({ session: vi.fn().mockReturnValue({ lean: vi.fn().mockResolvedValue(sampleBooking.segments.map((segmentId, i) => ({ _id: String(i), segmentId, bookedSeats: 2 }))) }) });
     const rideUpdate = vi.spyOn(Ride, 'updateOne').mockResolvedValue({ modifiedCount: 1 });
     const segUpdate = vi.spyOn(SegmentSeat, 'updateMany').mockResolvedValue({ modifiedCount: 2 });
 
@@ -103,7 +103,7 @@ describe('POST /admin/bookings/:id/force-cancel', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.status).toBe('cancelled');
     expect(res.body.data.cancelledBy).toBe('admin');
-    expect(rideUpdate).toHaveBeenCalled();
+    expect(rideUpdate).toHaveBeenCalledWith({ _id: sampleBooking.rideId }, { $set: { seatsBooked: 1 }, $inc: { version: 1 } }, expect.anything());
     expect(segUpdate).toHaveBeenCalledWith(expect.objectContaining({ _id: { $in: ['0', '1'] } }), expect.anything(), expect.anything());
   });
 });

@@ -455,7 +455,10 @@ router.post('/:id/cancel', requirePermission('rides_bookings', 'full'), async (r
         action: 'ride.cancel', targetType: 'ride', targetId: updated.rideCode || String(updated._id),
         reason, before: { status: before.status }, after: { status: 'cancelled' },
       });
-      return { ...updated, seatsBooked: updated.seatsBooked - active.filter(b => ['accepted', 'picked_up'].includes(b.status)).reduce((sum, b) => sum + b.seats, 0) };
+      if (active.some(b => ['accepted', 'picked_up'].includes(b.status))) {
+        return Ride.findById(updated._id).session(session).lean();
+      }
+      return updated;
     });
 
     const detail = await buildRideDetail(after, false);
