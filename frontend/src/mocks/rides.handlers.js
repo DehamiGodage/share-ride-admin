@@ -345,6 +345,16 @@ export const ridesHandlers = [
     return HttpResponse.json({ data: b });
   }),
 
+  http.get(`${API}/admin/search`, ({ request }) => {
+    const q = (new URL(request.url).searchParams.get('q') || '').trim().toLowerCase();
+    const matches = (value) => String(value || '').toLowerCase().includes(q);
+    const data = q ? [
+      ...MOCK_RIDES.filter(r => [r.id, r.from, r.to].some(matches)).slice(0, 5).map(r => ({ type: 'ride', id: r.id, label: `${r.id}: ${r.from} - ${r.to}`, path: `/rides/${r.id}` })),
+      ...MOCK_BOOKINGS.filter(b => [b.id, b.rideId, b.route].some(matches)).slice(0, 5).map(b => ({ type: 'booking', id: b.id, label: `${b.id}: ${b.route}`, path: `/bookings?q=${b.id}` })),
+    ] : [];
+    return HttpResponse.json({ data, meta: { total: data.length } });
+  }),
+
   // GET /admin/live/rides (P13)
   http.get(`${API}/admin/live/rides`, ({ request }) => {
     const p = new URL(request.url).searchParams;
