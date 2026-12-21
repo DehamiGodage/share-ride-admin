@@ -7,24 +7,25 @@ import './charts.css';
 */
 export default function FunnelChart({ steps = [] }) {
   if (!steps.length) return <p className="ch-card__sub">No funnel data.</p>;
-  const top = Math.max(1, steps[0]?.value || 1);
+  const top = Number.isFinite(steps[0]?.value) ? Math.max(1, steps[0].value) : null;
 
   return (
     <div className="ch-funnel">
       {steps.map((s, idx) => {
-        const pctOfTop = Math.round((s.value / top) * 100);
+        const visible = Number.isFinite(s.value);
+        const pctOfTop = visible && top !== null ? Math.round((s.value / top) * 100) : null;
         const prev = idx > 0 ? steps[idx - 1].value : null;
-        const stepConv = prev ? Math.round((s.value / prev) * 100) : null;
+        const stepConv = visible && Number.isFinite(prev) && prev > 0 ? Math.round((s.value / prev) * 100) : null;
         return (
           <div className="ch-funnel__step" key={s.label}>
             <div className="ch-funnel__meta">
               <span><strong>{s.label}</strong></span>
               <span>
-                {s.value.toLocaleString('en-US')} ({pctOfTop}%{stepConv !== null ? ` · ${stepConv}% of prev` : ''})
+                {visible ? s.value.toLocaleString('en-US') : '<5'} {pctOfTop !== null && `(${pctOfTop}%)`}{stepConv !== null ? ` · ${stepConv}% of prev` : ''}
               </span>
             </div>
             <div className="ch-funnel__track" aria-hidden="true">
-              <div className="ch-funnel__fill" style={{ width: `${Math.max(4, pctOfTop)}%` }} />
+              <div className="ch-funnel__fill" style={{ width: `${pctOfTop ?? 0}%` }} />
             </div>
           </div>
         );

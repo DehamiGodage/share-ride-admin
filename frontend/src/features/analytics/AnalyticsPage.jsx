@@ -30,7 +30,8 @@ const SAVED_KEY = 'sr_analytics_saved_reports';
 
 function loadSavedReports(key) {
   try {
-    return JSON.parse(localStorage.getItem(key) || '[]');
+    const reports = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(reports) ? reports : [];
   } catch {
     return [];
   }
@@ -106,11 +107,12 @@ function AnalyticsContent({ storageKey }) {
       { id: Date.now(), label, tab, range, from, to, compare, routeFilter, cityFilter },
       ...savedReports.slice(0, 5),
     ];
-    setSavedReports(next);
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
+      setSavedReports(next);
     } catch {
-      // ignore storage quota
+      toast.error('Could not save report.');
+      return;
     }
     toast.success(`Saved report "${label}".`);
   }
@@ -142,18 +144,6 @@ function AnalyticsContent({ storageKey }) {
     } catch (error) {
       toast.error(error.message || 'Could not export report.');
     }
-  }
-
-  const d = state.data;
-    if (!d) return;
-    const rows = (d.kpis || []).map((k) => `${k.label},"${k.value}"`);
-    const blob = new Blob([`Metric,Value\n${rows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `analytics-${tab}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
   }
 
   const d = state.data || {};
