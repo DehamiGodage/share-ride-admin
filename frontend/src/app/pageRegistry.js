@@ -28,6 +28,8 @@ import SystemHealthPage from "../features/system/SystemHealthPage.jsx";
 
 import  AuditLogPage  from "../features/audit/AuditLogPage.jsx";
 
+import SettingsPage from "../features/settings/settingPage.jsx";
+
 export const PAGES = {
   P01: LoginPage,
   P02: ForgotPasswordPage,
@@ -49,4 +51,5 @@ export const PAGES = {
   P23 : SystemHealthPage,//
 
   P22 : AuditLogPage, // Audit log (Member 2)
+  P19 : SettingsPage,//pricing and rules(member5)
 };
