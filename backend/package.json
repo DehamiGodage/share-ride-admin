@@ -8,7 +8,8 @@
     "start": "node src/app.js",
     "test": "vitest run",
     "seed:users": "node scripts/seed-users.js",
-    "seed:rides": "node scripts/seed-rides.js"
+    "seed:rides": "node scripts/seed-rides.js",
+    "seed:drivers": "node scripts/seed-drivers.js"
   },
   "keywords": [],
   "author": "",
