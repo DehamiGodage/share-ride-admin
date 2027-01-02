@@ -1,0 +1,21 @@
+.content-page { padding: 24px; color: #24213b; background: #f8f7ff; font: 14px/20px Inter, system-ui, sans-serif; }
+.content-page h1 { color: #312e81; font-size: 24px; line-height: 32px; }
+.content-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid #d9d6f5; }
+.content-page button, .content-page .file { padding: 6px 12px; border: 1px solid #d9d6f5; border-radius: 8px; background: #fff; color: #312e81; cursor: pointer; font: inherit; }
+.content-page .content-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; }
+.content-page .content-tabs button.on { border-bottom-color: #5b4bdb; font-weight: 600; }
+.content-page button.primary { background: #5b4bdb; border-color: #5b4bdb; color: #fff; }
+.content-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.content-page section > .content-actions { margin-bottom: 12px; }
+.content-page .file input { position: absolute; opacity: 0; width: 1px; }
+.content-page .file:focus-within { outline: 2px solid #5b4bdb; }
+.content-panel { display: grid; gap: 12px; max-width: 520px; margin-bottom: 16px; padding: 16px; background: #fff; border: 1px solid #d9d6f5; border-radius: 12px; }
+.content-panel label { display: grid; gap: 4px; }
+.content-panel input:not([type="checkbox"]), .content-panel select, .content-panel textarea { padding: 8px; border: 1px solid #d9d6f5; border-radius: 8px; font: inherit; }
+.content-panel input[type="checkbox"] { justify-self: start; }
+.content-body { white-space: pre-wrap; }
+.content-error { color: #dc2626; }
+.content-map { width: 100%; height: 280px; margin-bottom: 16px; border: 1px solid #d9d6f5; border-radius: 12px; }
+.content-scroll { overflow-x: auto; background: #fff; border: 1px solid #d9d6f5; border-radius: 12px; }
+.content-page table { width: 100%; border-collapse: collapse; }
+.content-page th, .content-page td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #d9d6f5; }

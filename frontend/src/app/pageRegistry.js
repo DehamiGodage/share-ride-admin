@@ -32,6 +32,9 @@ import MaintenancePage from "../features/systemPages/MaintenancePage.jsx";
 import AdminAccountsPage from "../features/admins/AdminAccountsPage.jsx";
 import AcceptInvitePage from "../features/admins/AcceptInvitePage.jsx";
 
+import SettingsPage from "../features/settings/settingPage.jsx";
+import ContentPage from "../features/content/contentPage.jsx";
+
 export const PAGES = {
   P01: LoginPage,
   P02: ForgotPasswordPage,
@@ -58,6 +61,10 @@ export const PAGES = {
   P24_INVITE: AcceptInvitePage,
 
   P22 : AuditLogPage, // Audit log (Member 2)
+
   
   P26_MAINTENANCE: MaintenancePage, // Maintenance (Member 1)
+
+  P19 : SettingsPage,//pricing and rules(member5)
+  P20:ContentPage,//content and location(member5)
 };

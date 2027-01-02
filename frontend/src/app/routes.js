@@ -1,6 +1,4 @@
-// Single source of truth for every page: URL, who may open it, and where it appears in the sidebar.
-// "id" is the page number from the design document (P01 to P26).
-// "group" and "icon" are only set for pages that appear in the sidebar.
+
 
 export const ROLE = {
   SUPER: 'super_admin',
@@ -61,12 +59,14 @@ export const APP_ROUTES = [
   { id: 'P24', path: '/admins', title: 'Admin accounts & roles', roles: [SUPER], group: 'Administration', icon: 'UserCog' },
 
   { id: 'P25', path: '/account', title: 'My account & security', roles: ALL },
+
   { id: 'P26_MAINTENANCE', path: '/maintenance', title: 'Maintenance' },
   {
     id: 'system-health',
     path: '/admin/system-health',
     label: 'System Health',
   },
+
 ];
 
 // Pages shown without the app shell (public).
@@ -116,7 +116,7 @@ export const ROUTE_PERMISSIONS = {
   P23: { area: 'system_health' },
   P24: { area: 'admin_accounts' },
 
-  'system-health': { area: 'system', level: 'view' },
+  //'system-health': { area: 'system', level: 'view' },
   // Available to every authenticated admin.
   P25: null,
 };
