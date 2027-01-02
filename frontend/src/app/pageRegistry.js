@@ -60,10 +60,10 @@ export const PAGES = {
   P24_INVITE: AcceptInvitePage,
 
   P22 : AuditLogPage, // Audit log (Member 2)
-<<<<<<< HEAD
+
   
   P26_MAINTENANCE: MaintenancePage, // Maintenance (Member 1)
-=======
+
   P19 : SettingsPage,//pricing and rules(member5)
->>>>>>> 6f244680a8c740e8a4973f3865bf56a3b10225de
+
 };
