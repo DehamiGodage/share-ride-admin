@@ -66,5 +66,5 @@ export const PAGES = {
   P26_MAINTENANCE: MaintenancePage, // Maintenance (Member 1)
 
   P19 : SettingsPage,//pricing and rules(member5)
-  P20:ContentPage,
+  P20:ContentPage,//content and location(member5)
 };
