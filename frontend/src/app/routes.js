@@ -59,17 +59,14 @@ export const APP_ROUTES = [
   { id: 'P24', path: '/admins', title: 'Admin accounts & roles', roles: [SUPER], group: 'Administration', icon: 'UserCog' },
 
   { id: 'P25', path: '/account', title: 'My account & security', roles: ALL },
-<<<<<<< HEAD
+
   { id: 'P26_MAINTENANCE', path: '/maintenance', title: 'Maintenance' },
   {
     id: 'system-health',
     path: '/admin/system-health',
     label: 'System Health',
   },
-=======
 
-  
->>>>>>> 6f244680a8c740e8a4973f3865bf56a3b10225de
 ];
 
 // Pages shown without the app shell (public).
